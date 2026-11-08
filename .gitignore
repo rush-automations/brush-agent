@@ -1,0 +1,48 @@
+# Blender files (scenes, autosaves, backups) — never commit these
+*.blend
+*.blend[0-9]*
+*.blend@
+quit.blend
+
+# Scan / capture / render artifacts produced while working
+*.ply
+*.glb
+*.gltf
+*.obj
+*.mtl
+*.fbx
+*.usd
+*.usdz
+*.jpg
+*.jpeg
+*.png
+*.exr
+*.npy
+*.npz
+captures/
+renders/
+scratch/
+out/
+
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local agent / editor state
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
