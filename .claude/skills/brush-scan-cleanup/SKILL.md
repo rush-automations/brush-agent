@@ -31,6 +31,13 @@ Emissive look in Blender = material slot 2 (`MX_Glow`); in Brush it's just a bri
 
 ## Workflow
 
+### 0. Optional: start from the fast pass
+`fastpass.run(dry_run=True)` (or the extension's **Fast pass** button) gives a fitted room frame,
+floor/ceiling heights, which walls exist and furniture boxes in ~1 s — a good starting point and
+sanity check (`scene.frame` → `ba.RoomFrame(**...)`). Known weak spots: sheared scans bias the
+heading a few degrees; clutter near walls and people at the capture spot can still become
+objects; anything beyond the phone's depth is only photo colour. Hand-built recipes beat it on detail.
+
 ### 1. Inspect (2-3 calls)
 - `ba.scan_state()`; BrushMesh vert/face counts; camera list (`ba.capture_cameras()`).
 - `ba.download_captures(<scratchpad>/captures)` and **Read every photo**. Identify the space type,

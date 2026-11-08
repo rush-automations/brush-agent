@@ -17,6 +17,7 @@ Brush scan ──pull──▶ BrushMesh in Blender ──agent + brush_agent─
 | `.claude/skills/blender-brush-setup/` | Skill: connect Blender MCP + Brush add-on, load the toolkit |
 | `.claude/skills/brush-scan-cleanup/` | Skill: the end-to-end rebuild workflow, rules and gotchas |
 | `brush_agent/` | Python package used *inside* Blender via `execute_blender_code` |
+| `scripts/fast_pass.py` | **No-LLM fast pass**: run in Blender against the loaded scan (~2-3 s) |
 | `examples/` | Worked recipes for two real scans (retail forum, café + work area) |
 | `docs/case-studies.md` | Numbers, mistakes and fixes from those scans |
 | `tests/` | Unit tests for the pure-numpy geometry (no Blender needed) |
@@ -30,6 +31,21 @@ Brush scan ──pull──▶ BrushMesh in Blender ──agent + brush_agent─
   slat walls; writes into BrushMesh with per-vertex `Col` + three Col-driven materials; in-place edits.
 * `brush` — Brush add-on access: scan state, capture download, BrushMesh backup/restore, guarded publish.
 * `verify` — look through capture cameras (save/restore the user's camera), scene report.
+* `fastpass` — deterministic scan → clean room: floor/ceiling/walls fitted from points and coloured
+  from the capture photos (depth-tested), furniture from a height map. Returns a JSON scene description.
+
+## Fast pass (no LLM)
+
+```bash
+# in Blender: Scripting > Open scripts/fast_pass.py > Run Script   — or headless:
+blender scene.blend -b --python scripts/fast_pass.py -- --report scene.json   # add --save to keep it
+```
+
+Options: `--no-photos`, `--no-occlusion`, `--no-backup`, `--dry-run`, `--res 0.08`. It replaces BrushMesh
+(backup kept), never publishes. The same pipeline ships in the Brush Blender extension as the
+**Fast pass** / **Restore** buttons (`brush/blender/brush_blender/fastpass*.py`) — that copy is what
+end users run; keep the two in step when changing the algorithm. Measured on the two case-study
+scans: 0.5-0.6 s analysis, ~1.5 s photo download, ~0.3 s build.
 
 ## Setup
 
