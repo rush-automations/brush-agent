@@ -1,0 +1,203 @@
+"""Command-line interface for brush-agent (GLB -> GLB coding agent)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from .bench import run_benchmark
+from .fastpass import FastPassConfig, run_glb as run_fastpass_glb
+from .glb import inspect_glb, render_preview
+from .harness import (
+    DEFAULT_OLLAMA_MODEL,
+    DEFAULT_OPENROUTER_BASE_URL,
+    DEFAULT_OPENROUTER_MODEL,
+    HarnessConfig,
+    run_glb_agent,
+)
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    cfg = HarnessConfig(
+        provider=args.provider,
+        model=args.model,
+        openrouter_api_key=args.api_key,
+        openrouter_base_url=args.openrouter_url,
+        ollama_base_url=args.ollama_url,
+        opencode_bin=args.opencode_bin,
+        timeout_seconds=args.timeout,
+        workdir=Path(args.workdir) if args.workdir else None,
+        keep_workdir=args.keep_workdir,
+        python_executable=sys.executable,
+        reasoning_effort=args.reasoning_effort,
+    )
+
+    def _on_event(ev: dict) -> None:
+        if args.verbose:
+            print(json.dumps(ev, ensure_ascii=False), file=sys.stderr, flush=True)
+
+    result = run_glb_agent(args.input_glb, args.output_glb, args.prompt, config=cfg, on_event=_on_event)
+    if args.json:
+        payload = {
+            "success": result.success,
+            "output_glb": str(result.output_glb) if result.output_glb else None,
+            "stats": result.stats,
+            "reply": result.reply,
+            "error": result.error,
+            "returncode": result.returncode,
+            "workdir": str(result.workdir) if result.workdir else None,
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        if result.reply:
+            print(result.reply)
+        if result.stats:
+            print(
+                f"Wrote {result.output_glb} ({result.stats['vertices']:,} vertices, {result.stats['faces']:,} triangles)",
+                file=sys.stderr,
+            )
+        if not result.success and result.error:
+            print(f"Error: {result.error}", file=sys.stderr)
+    return 0 if result.success else 1
+
+
+def _cmd_fastpass(args: argparse.Namespace) -> int:
+    cfg = FastPassConfig(use_photos=False, surface_res=args.res)
+    scene = run_fastpass_glb(args.input_glb, args.output_glb, cfg=cfg, report_path=args.report, dry_run=args.dry_run)
+    print(scene.to_json())
+    return 0
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    info = inspect_glb(args.input_glb)
+    if args.preview:
+        info["preview"] = render_preview(args.input_glb, args.preview)
+    print(json.dumps(info, indent=2))
+    return 0
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    task_filter = set(args.tasks) if args.tasks else None
+    report = run_benchmark(
+        args.suite,
+        provider=args.provider,
+        model=args.model,
+        openrouter_api_key=args.api_key,
+        openrouter_base_url=args.openrouter_url,
+        ollama_base_url=args.ollama_url,
+        opencode_bin=args.opencode_bin,
+        timeout_seconds=args.timeout,
+        reasoning_effort=args.reasoning_effort,
+        task_filter=task_filter,
+        work_root=args.work_root,
+    )
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(report.to_json() + "\n", encoding="utf-8")
+    print(report.to_json() if args.json else report.to_markdown())
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="brush-agent",
+        description="GLB -> GLB 3D coding agent backed by OpenCode CLI (OpenRouter or local Ollama).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_run = sub.add_parser("run", help="Run the OpenCode coding agent on an input GLB to produce an output GLB.")
+    p_run.add_argument("input_glb", help="Path to the input .glb file")
+    p_run.add_argument("output_glb", help="Path to write the output .glb file")
+    p_run.add_argument("prompt", help="Instruction describing how to clean up, edit, or augment the GLB")
+    p_run.add_argument(
+        "--provider",
+        choices=("openrouter", "ollama"),
+        default="openrouter",
+        help="Model provider (default: openrouter)",
+    )
+    p_run.add_argument(
+        "--model",
+        default=None,
+        help=f"Model ID (defaults: {DEFAULT_OPENROUTER_MODEL} for openrouter, {DEFAULT_OLLAMA_MODEL} for ollama)",
+    )
+    p_run.add_argument("--api-key", default=None, help="OpenRouter API key (defaults to OPENROUTER_API_KEY env var)")
+    p_run.add_argument(
+        "--openrouter-url",
+        default=DEFAULT_OPENROUTER_BASE_URL,
+        help=f"OpenRouter-compatible base URL (default: {DEFAULT_OPENROUTER_BASE_URL})",
+    )
+    p_run.add_argument(
+        "--ollama-url",
+        default=None,
+        help="Ollama OpenAI-compatible base URL (defaults to OLLAMA_HOST or http://localhost:11434/v1)",
+    )
+    p_run.add_argument("--opencode-bin", default="opencode", help="Path or name of the opencode CLI binary")
+    p_run.add_argument("--timeout", type=int, default=600, help="Agent execution timeout in seconds (default: 600)")
+    p_run.add_argument(
+        "--reasoning-effort",
+        default=None,
+        help="Optional reasoning effort passed to provider (e.g. 'none', 'low', 'medium', 'high')",
+    )
+    p_run.add_argument("--workdir", default=None, help="Persistent workspace directory (default: temporary directory)")
+    p_run.add_argument("--keep-workdir", action="store_true", help="Keep temporary workspace directory after exit")
+    p_run.add_argument("--json", action="store_true", help="Print structured JSON result to stdout")
+    p_run.add_argument("--verbose", action="store_true", help="Stream OpenCode JSON events to stderr")
+    p_run.set_defaults(func=_cmd_run)
+
+    p_fp = sub.add_parser("fastpass", help="Run deterministic no-LLM GLB -> GLB room fast pass.")
+    p_fp.add_argument("input_glb", help="Path to the input .glb file")
+    p_fp.add_argument("output_glb", help="Path to write the output .glb file")
+    p_fp.add_argument("--report", default=None, help="Optional path to save scene JSON report")
+    p_fp.add_argument("--res", type=float, default=0.08, help="Surface grid spacing in meters (default: 0.08)")
+    p_fp.add_argument("--dry-run", action="store_true", help="Analyze only; do not write output GLB")
+    p_fp.set_defaults(func=_cmd_fastpass)
+
+    p_ins = sub.add_parser("inspect", help="Print summary stats for a GLB file and optionally render a 2x2 preview PNG.")
+    p_ins.add_argument("input_glb", help="Path to the .glb file")
+    p_ins.add_argument("--preview", default=None, help="Optional path to write a 2x2 multi-view preview PNG")
+    p_ins.set_defaults(func=_cmd_inspect)
+
+    p_bench = sub.add_parser("bench", help="Run a GLB -> GLB benchmark suite and print scored results.")
+    p_bench.add_argument(
+        "--suite",
+        default="brush-core",
+        help="Built-in suite name ('brush-core') or path to a custom suite.json manifest (default: brush-core)",
+    )
+    p_bench.add_argument(
+        "--provider",
+        choices=("ollama", "openrouter", "fastpass"),
+        default="ollama",
+        help="Backend to evaluate (default: ollama)",
+    )
+    p_bench.add_argument("--model", default=None, help="Model ID for ollama or openrouter")
+    p_bench.add_argument("--api-key", default=None, help="OpenRouter API key (defaults to OPENROUTER_API_KEY)")
+    p_bench.add_argument("--openrouter-url", default=DEFAULT_OPENROUTER_BASE_URL, help="OpenRouter-compatible base URL")
+    p_bench.add_argument("--ollama-url", default=None, help="Ollama base URL (defaults to OLLAMA_HOST or localhost:11434)")
+    p_bench.add_argument("--opencode-bin", default="opencode", help="Path or name of the opencode CLI binary")
+    p_bench.add_argument("--timeout", type=int, default=300, help="Per-task timeout in seconds (default: 300)")
+    p_bench.add_argument(
+        "--reasoning-effort",
+        default=None,
+        help="Optional reasoning effort passed to provider (e.g. 'none', 'low', 'medium', 'high')",
+    )
+    p_bench.add_argument("--tasks", nargs="*", default=None, help="Optional subset of task IDs to run")
+    p_bench.add_argument("--work-root", default=None, help="Directory for cached benchmark files and predicted GLBs")
+    p_bench.add_argument("--out", default=None, help="Optional path to write full JSON benchmark report")
+    p_bench.add_argument("--json", action="store_true", help="Print JSON instead of a Markdown table")
+    p_bench.set_defaults(func=_cmd_bench)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

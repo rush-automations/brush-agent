@@ -17,9 +17,16 @@ from __future__ import annotations
 import numpy as np
 
 
-# ---------------------------------------------------------------- Blender I/O
+# ---------------------------------------------------------------- Mesh & Image I/O
 def mesh_points(obj=None, color_attr: str = "Col") -> tuple[np.ndarray, np.ndarray]:
-    """World-space vertex positions (N,3) and linear RGB (N,3) of ``obj`` (default BrushMesh)."""
+    """World-space Z-up vertex positions (N,3) and linear RGB (N,3) from a GLB path or Blender object."""
+    from pathlib import Path
+
+    if isinstance(obj, (str, Path)):
+        from .glb import load_glb_points
+
+        return load_glb_points(obj, to_z_up=True)
+
     import bpy
 
     obj = obj or bpy.data.objects["BrushMesh"]
@@ -41,22 +48,35 @@ def mesh_points(obj=None, color_attr: str = "Col") -> tuple[np.ndarray, np.ndarr
 
 
 def save_png(img: np.ndarray, path: str) -> str:
-    """Save an (H,W,3|4) float image whose row 0 is the TOP of the picture."""
-    import bpy
+    """Save an (H,W,3|4) float [0..1] or uint8 image whose row 0 is the TOP of the picture."""
+    from pathlib import Path
 
-    img = np.asarray(img, np.float32)
-    if img.shape[2] == 3:
-        img = np.concatenate([img, np.ones(img.shape[:2] + (1,), np.float32)], axis=2)
-    h, w = img.shape[:2]
-    im = bpy.data.images.new("_brush_agent_tmp", w, h, alpha=True)
+    arr = np.asarray(img)
+    if arr.dtype != np.uint8:
+        arr = np.round(np.clip(arr, 0.0, 1.0) * 255.0).astype(np.uint8)
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        im.pixels.foreach_set(np.ascontiguousarray(img[::-1]).ravel())  # Blender rows are bottom-up
-        im.filepath_raw = path
-        im.file_format = "PNG"
-        im.save()
-    finally:
-        bpy.data.images.remove(im)
-    return path
+        from PIL import Image
+
+        mode = "RGBA" if arr.ndim == 3 and arr.shape[2] == 4 else "RGB"
+        Image.fromarray(arr[:, :, :4] if mode == "RGBA" else arr[:, :, :3], mode=mode).save(dest, format="PNG")
+    except ImportError:
+        import struct
+        import zlib
+
+        h, w = arr.shape[:2]
+        channels = 4 if (arr.ndim == 3 and arr.shape[2] == 4) else 3
+        color_type = 6 if channels == 4 else 2
+        raw_rows = b"".join(b"\x00" + arr[y, :, :channels].tobytes() for y in range(h))
+
+        def _chunk(tag: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+        ihdr = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
+        png = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(raw_rows, 6)) + _chunk(b"IEND", b"")
+        dest.write_bytes(png)
+    return str(dest)
 
 
 # ---------------------------------------------------------------- analysis

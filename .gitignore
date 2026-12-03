@@ -23,6 +23,7 @@ captures/
 renders/
 scratch/
 out/
+.brush-bench-cache/
 
 # Python
 __pycache__/

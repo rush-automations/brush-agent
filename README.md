@@ -1,93 +1,124 @@
 # brush-agent
 
-Tools and skills that let an AI agent (Claude Code or similar) drive a live Blender over MCP to
-**clean up and augment [Brush](https://brush-reality-capture.com) scans** — turning a blocky phone
-reconstruction into a clean, demo-ready model that is still grounded in the capture photos, and
-handing it back to Brush through the Brush Blender add-on.
+A **GLB → GLB** 3D coding agent and geometry toolkit for cleaning up, rebuilding, and augmenting [Brush](https://brush-reality-capture.com) meshes.
 
 ```
-Brush scan ──pull──▶ BrushMesh in Blender ──agent + brush_agent──▶ clean BrushMesh ──publish──▶ Brush
-                         ▲  capture cameras + photos ground every measurement
+input.glb + prompt ──▶ OpenCode CLI (OpenRouter or Ollama) + brush_agent / build123d ──▶ output.glb
 ```
 
-## What's here
+No Blender required. Every mesh stays in Brush's native binary GLB format (right-handed `+Y` up, meters, per-vertex sRGB colors in `COLOR_0`), making `brush-agent` a clean plug-and-play drop-in alongside Brush's existing sandbox agent.
 
-| Path | What it is |
-|---|---|
-| `.claude/skills/blender-brush-setup/` | Skill: connect Blender MCP + Brush add-on, load the toolkit |
-| `.claude/skills/brush-scan-cleanup/` | Skill: the end-to-end rebuild workflow, rules and gotchas |
-| `brush_agent/` | Python package used *inside* Blender via `execute_blender_code` |
-| `scripts/fast_pass.py` | **No-LLM fast pass**: run in Blender against the loaded scan (~2-3 s) |
-| `examples/` | Worked recipes for two real scans (retail forum, café + work area) |
-| `docs/case-studies.md` | Numbers, mistakes and fixes from those scans |
-| `tests/` | Unit tests for the pure-numpy geometry (no Blender needed) |
+## Quick start
 
-### `brush_agent` modules
+### Install
 
-* `frame` — `RoomFrame`: right-handed room coordinates fitted to a wall (`from_wall`), world ⇄ room.
-* `scan` — BrushMesh points/colours, RANSAC wall lines, floater filtering, height bands, plan/elevation rasters.
-* `photos` — capture camera models, project/unproject pixels, photo mosaic on a wall plane.
-* `builder` — `MeshBuilder`: boxes, bars, cylinders, rings, discs, baked-gradient grids, tiled floors,
-  slat walls; writes into BrushMesh with per-vertex `Col` + three Col-driven materials; in-place edits.
-* `brush` — Brush add-on access: scan state, capture download, BrushMesh backup/restore, guarded publish.
-* `verify` — look through capture cameras (save/restore the user's camera), scene report.
-* `fastpass` — deterministic scan → clean room: floor/ceiling/walls fitted from points and coloured
-  from the capture photos (depth-tested), furniture from a height map. Returns a JSON scene description.
-
-## Fast pass (no LLM)
-
-```bash
-# in Blender: Scripting > Open scripts/fast_pass.py > Run Script   — or headless:
-blender scene.blend -b --python scripts/fast_pass.py -- --report scene.json   # add --save to keep it
-```
-
-Options: `--no-photos`, `--no-occlusion`, `--no-backup`, `--dry-run`, `--res 0.08`. It replaces BrushMesh
-(backup kept), never publishes. The same pipeline ships in the Brush Blender extension as the
-**Fast pass** / **Restore** buttons (`brush/blender/brush_blender/fastpass*.py`) — that copy is what
-end users run; keep the two in step when changing the algorithm. Measured on the two case-study
-scans: 0.5-0.6 s analysis, ~1.5 s photo download, ~0.3 s build.
-
-## Setup
-
-1. **Blender** (tested on 5.2 LTS) with the **Brush** add-on signed in and a scan pulled
-   (Brush sidebar tab → Connect → pick scan → Pull → Load captures).
-2. **Blender MCP**: install `addon.py` from [blender-mcp](https://github.com/ahujasid/blender-mcp)
-   in Blender and click *Connect to MCP server*; register the server with your agent:
-   `claude mcp add blender -- uvx blender-mcp`, then restart the agent.
-3. **Load the toolkit inside Blender** (the agent does this through MCP):
-
-   ```python
-   import sys; sys.path.insert(0, r"C:\path\to\brush-agent")
-   import brush_agent as ba; ba.reload()
-   print(ba.scan_state())
+1. Install the [OpenCode CLI](https://opencode.ai) (`opencode` on `PATH`):
+   ```bash
+   npm install -g opencode-ai
+   ```
+2. Install `brush-agent` (add `--extra cad` for optional [`build123d`](https://build123d.readthedocs.io/en/latest/) B-rep CAD support on Python 3.11–3.13):
+   ```bash
+   uv sync
+   # or with build123d CAD support:
+   uv sync --extra cad
    ```
 
-Details and Windows/Store-app quirks: `.claude/skills/blender-brush-setup/SKILL.md`.
+### Run with OpenRouter
 
-## Minimal example
+```bash
+export OPENROUTER_API_KEY="sk-or-v1-..."
+brush-agent run input.glb output.glb "clean up the walls and floor and add a conference table" \
+  --provider openrouter \
+  --model anthropic/claude-sonnet-4
+```
+
+You can also point `--openrouter-url` at a custom OpenRouter-compatible proxy (such as Brush's metered runtime proxy).
+
+### Run locally with Ollama
+
+```bash
+ollama serve
+ollama pull qwen2.5-coder:14b
+
+brush-agent run input.glb output.glb "straighten the walls and remove floating scan noise" \
+  --provider ollama \
+  --model qwen2.5-coder:14b
+```
+
+### Fast pass & inspection (no LLM)
+
+```bash
+# Deterministic <1 s room + furniture cleanup (GLB -> GLB)
+brush-agent fastpass input.glb output.glb --report scene.json
+
+# Print GLB stats and render a 2x2 multi-view preview PNG
+brush-agent inspect input.glb --preview preview.png
+```
+
+### Benchmarking local Ollama vs OpenRouter models
+
+```bash
+# Score the built-in 5-task GLB -> GLB suite ('brush-core') against a local Ollama model
+brush-agent bench --provider ollama --model qwen2.5-coder:14b --out results_qwen14b.json
+
+# Compare against an OpenRouter reference model or the deterministic fastpass baseline
+brush-agent bench --provider openrouter --model anthropic/claude-sonnet-4 --out results_sonnet.json
+brush-agent bench --provider fastpass
+
+# Or point --suite at your own suite.json manifest (e.g. converted CADGenBench / real Brush scans)
+brush-agent bench --suite path/to/suite.json --provider ollama --model qwen2.5-coder:14b
+```
+
+## Python API
+
+```python
+from brush_agent import HarnessConfig, run_glb_agent
+
+result = run_glb_agent(
+    "input.glb",
+    "output.glb",
+    "rebuild the room cleanly in architectural geometry",
+    config=HarnessConfig(provider="openrouter", model="google/gemini-2.5-pro"),
+)
+print(result.stats)
+```
+
+Or use the geometry toolkit directly in scripts:
 
 ```python
 import brush_agent as ba
-frame = ba.RoomFrame.from_wall(p0=(-7.5, 8.46), p1=(-2.08, -12.9), viewer_xy=(-1.4, -1.6), floor_z=-1.44)
-ba.backup_brushmesh()
+
+xyz, rgb = ba.load_glb_points("input.glb")
+frame = ba.RoomFrame.from_wall(p0=(-4.0, 3.0), p1=(4.0, 3.0), viewer_xy=(0.0, 0.0), floor_z=0.0)
+
 b = ba.MeshBuilder()
-b.tiled_floor(-6, 6, -8, 0, tile=(1.2, 0.6))
-b.box(-6, 0, 0, 6, 0.3, 5.6, ba.srgb(40, 52, 54))         # feature wall
-b.write(frame)                                             # replaces BrushMesh geometry
+b.tiled_floor(-4, 4, -5, 0)
+b.box(-4, 0, 0, 4, 0.25, 3.0, ba.srgb(225, 222, 215))
+
+# Optional: mix in precision B-rep CAD parts via build123d
+# from build123d import Box, fillet
+# top = fillet(Box(1.6, 0.8, 0.04).edges(), radius=0.015)
+# b.add_build123d(top, ba.srgb(190, 145, 95), offset=(0.0, -2.2, 0.75))
+
+b.write_glb("output.glb", frame)
+ba.render_preview("output.glb", "preview.png")
 ```
 
-Publishing back to Brush replaces the scan on the user's account:
-`ba.publish(confirm=True)` — only with the user's explicit go-ahead.
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| `brush_agent/harness.py` | OpenCode CLI runner (`run_glb_agent`, `HarnessConfig`, `build_opencode_config`) for OpenRouter & Ollama |
+| `brush_agent/cli.py` | `brush-agent` CLI (`run`, `fastpass`, `inspect`) |
+| `brush_agent/glb.py` | Pure-NumPy binary GLB 2.0 I/O, `+Y`-up ⇄ `+Z`-up conversion, `inspect_glb`, `render_preview` |
+| `brush_agent/builder.py` | Pure-NumPy `MeshBuilder` (primitives, `from_glb`, `write_glb`, `delete_where`, `add_build123d`) |
+| `brush_agent/frame.py` | `RoomFrame`: right-handed room coordinates fitted to a wall |
+| `brush_agent/scan.py` | RANSAC wall lines, floater filtering, height bands, plan/elevation rasters |
+| `brush_agent/fastpass.py` | Deterministic scan → clean room (`analyze`, `build`, `run_glb`) |
+| `brush_agent/photos.py` | Camera projection, pixel rays, wall-plane photo mosaics |
 
 ## Development
 
 ```bash
-uv run --group dev pytest        # geometry tests, no Blender required
+uv run --group dev pytest -v
 ```
-
-Blender-side smoke test (headless, never touches your files): build both recipes into a throwaway
-object with `blender -b --factory-startup --python <script>` — verified on Blender 5.2.3 LTS
-(Python 3.13). On the Microsoft Store build use the `blender-launcher.exe` app alias; it detaches
-from the console, so have the script write its output to a file.
-
-Blender files, scan exports, photos and renders are git-ignored — keep the repo to code, skills and docs.

@@ -640,3 +640,32 @@ def run(cfg: FastPassConfig | None = None, obj_name: str = "BrushMesh", backup: 
         with open(report_path, "w") as fh:
             fh.write(scene.to_json())
     return scene
+
+
+def run_glb(
+    input_glb: str | os.PathLike[str],
+    output_glb: str | os.PathLike[str] | None = None,
+    cfg: FastPassConfig | None = None,
+    report_path: str | os.PathLike[str] | None = None,
+    dry_run: bool = False,
+) -> FastPassScene:
+    """Pure-Python GLB -> GLB fast pass (no Blender required). Returns the detected scene."""
+    from .builder import MeshBuilder
+    from .glb import load_glb_points
+
+    cfg = cfg or FastPassConfig(use_photos=False)
+    t0 = time.perf_counter()
+    xyz, rgb = load_glb_points(input_glb, to_z_up=True)
+    scene = analyze(xyz, rgb, None, cfg)
+    t1 = time.perf_counter()
+    if not dry_run and output_glb is not None:
+        b = MeshBuilder()
+        build(scene, b, None, cfg)
+        stats = b.write_glb(output_glb, frame=scene.room_frame)
+        scene.notes.append(f"wrote {stats['vertices']} verts / {stats['faces']} faces to {stats['path']}")
+    t2 = time.perf_counter()
+    scene.notes.append(f"timing: analyze {t1 - t0:.2f}s, build {t2 - t1:.2f}s")
+    if report_path:
+        with open(report_path, "w", encoding="utf-8") as fh:
+            fh.write(scene.to_json())
+    return scene

@@ -1,10 +1,22 @@
 [project]
 name = "brush-agent"
-version = "0.1.0"
-description = "Tools and skills for AI agents that clean up and augment Brush scans in Blender over MCP"
+version = "0.2.0"
+description = "GLB -> GLB 3D coding agent and geometry toolkit powered by OpenCode CLI (OpenRouter or Ollama)"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.24"]
+dependencies = [
+    "numpy>=1.24",
+    "pillow>=10.0",
+    "trimesh>=4.4",
+]
+
+[project.optional-dependencies]
+cad = [
+    "build123d>=0.8",
+]
+
+[project.scripts]
+brush-agent = "brush_agent.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

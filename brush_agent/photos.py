@@ -115,13 +115,9 @@ def camera_dict(obj, photo_path: str | None = None) -> dict:
 
 
 def load_image(path: str) -> np.ndarray:
-    import bpy
+    """Load an image as bottom-up float32 RGB in [0, 1] (matching ``project()`` pixel coords)."""
+    from PIL import Image
 
-    im = bpy.data.images.load(path)
-    try:
-        w, h = im.size
-        px = np.empty(w * h * 4, np.float32)
-        im.pixels.foreach_get(px)
-        return px.reshape(h, w, 4)[:, :, :3]
-    finally:
-        bpy.data.images.remove(im)
+    with Image.open(path) as im:
+        arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+    return arr[::-1].copy()

@@ -1,36 +1,46 @@
-"""Build clean geometry in room coordinates and write it INTO BrushMesh.
+"""Pure-NumPy geometry builder for vertex-colored GLB (and optional Blender) output.
 
-Output contract (from the user, and what Brush can carry):
+Output contract (what Brush carries):
+* Everything Brush renders comes from per-vertex colors (``COLOR_0``). Every primitive
+  gets its own vertices so color regions stay crisp. Model visual detail as geometry
+  (tile + grout, mullions, slats, CAD features) — UV textures do not survive upload.
+* Build in room coordinates (meters, +Z up), then export directly to a Y-up binary GLB
+  with :meth:`MeshBuilder.write_glb`.
 
-* Modify ``BrushMesh`` only — never leave new objects behind. Build here, call :meth:`write`.
-* Everything Brush shows comes from one per-vertex colour (``Col``, POINT domain, linear
-  floats; the add-on converts to sRGB). Every primitive gets its own vertices, so colour
-  regions stay crisp. Model visual detail as geometry (tile + grout, mullions, numerals) —
-  procedural textures and UVs do not survive a publish.
-* Three material slots read ``Col`` so Blender renders match what Brush gets:
-  0 ``MX_Matte``, 1 ``MX_Gloss`` (low roughness), 2 ``MX_Glow`` (emission = Col).
-
-Typical use (inside Blender, via MCP ``execute_blender_code``)::
+Typical GLB -> GLB use::
 
     import brush_agent as ba
+
     frame = ba.RoomFrame((2.83, 8.12), -33.6, -0.96)
     b = ba.MeshBuilder()
-    b.box(0, -10, 0, 12, 0, 0.02, ba.srgb(214, 200, 178), "gloss")
-    ba.backup_brushmesh()
-    b.write(frame)              # replaces BrushMesh geometry
+    b.tiled_floor(-4, 4, -6, 0)
+    b.box(-4, 0, 0, 4, 0.25, 3.2, ba.srgb(220, 218, 212))
+    b.write_glb("output.glb", frame)
 
-Editing an already-rebuilt BrushMesh in place::
+In-place editing of an existing GLB::
 
-    b = ba.MeshBuilder.from_brushmesh(frame)          # existing geometry, in room coords
-    b.delete_where(lambda x, y, z: -4.7 < x < 4.5 and -2.8 < y < -0.85 and z > 0.001)
+    b = ba.MeshBuilder.from_glb("input.glb", frame)
+    b.delete_where(lambda x, y, z: -2.0 < x < 2.0 and -2.0 < y < -0.5 and z > 0.05)
     b.box(...)
-    b.write(frame)
+    b.write_glb("output.glb", frame)
+
+Mixing with ``build123d`` B-rep CAD shapes (optional ``cad`` extra)::
+
+    from build123d import Box, fillet
+    part = fillet(Box(1.2, 0.7, 0.04).edges(), radius=0.015)
+    b.add_build123d(part, ba.srgb(190, 150, 105), offset=(0.0, -2.0, 0.75))
 """
 
 from __future__ import annotations
 
 import math
-from typing import Callable, Iterable, Sequence
+import random
+from pathlib import Path
+from typing import Any, Callable, Iterable, Sequence
+
+import numpy as np
+
+from .glb import read_glb, write_glb
 
 MAT = {"matte": 0, "gloss": 1, "glow": 2}
 MAT_NAMES = ("MX_Matte", "MX_Gloss", "MX_Glow")
@@ -39,7 +49,7 @@ Color = Sequence[float]
 
 
 def srgb(r: float, g: float, b: float) -> tuple[float, float, float]:
-    """0-255 sRGB (what you eyeball from a photo) -> linear floats for ``Col``."""
+    """0-255 sRGB (eyeballed from a photo) -> linear floats in [0, 1]."""
 
     def ch(v: float) -> float:
         c = v / 255.0
@@ -49,163 +59,294 @@ def srgb(r: float, g: float, b: float) -> tuple[float, float, float]:
 
 
 def scale(color: Color, k: float) -> tuple[float, float, float]:
-    return tuple(min(1.0, max(0.0, c * k)) for c in color[:3])
+    return tuple(min(1.0, max(0.0, float(c) * k)) for c in color[:3])  # type: ignore[return-value]
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    v = np.asarray(v, dtype=np.float64)
+    n = float(np.linalg.norm(v))
+    if n < 1e-12:
+        raise ValueError("Zero-length direction vector")
+    return v / n
+
+
+def _orthogonal(v: np.ndarray) -> np.ndarray:
+    """Return a unit vector perpendicular to unit vector ``v``."""
+    ref = np.array([1.0, 0.0, 0.0]) if abs(v[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    return _unit(np.cross(v, ref))
+
+
+def _triangulate(face: Sequence[int]) -> list[tuple[int, int, int]]:
+    """Fan-triangulate a polygon face (3+ vertex indices)."""
+    if len(face) < 3:
+        return []
+    a = int(face[0])
+    return [(a, int(face[i]), int(face[i + 1])) for i in range(1, len(face) - 1)]
 
 
 class MeshBuilder:
-    def __init__(self, bm=None):
-        import bmesh
+    """Pure-NumPy builder producing triangulated, per-vertex-colored meshes."""
 
-        self.bm = bm or bmesh.new()
-        layers = self.bm.verts.layers.float_color
-        self.col = layers.get("Col") or layers.new("Col")
+    def __init__(self) -> None:
+        self._verts: list[np.ndarray] = []
+        self._colors: list[np.ndarray] = []
+        self._faces: list[np.ndarray] = []
+        self._mats: list[np.ndarray] = []
+        self._n_verts: int = 0
 
-    # ------------------------------------------------------------ plumbing
-    def _v(self, co):
-        return self.bm.verts.new(co)
+    def _add_chunk(
+        self,
+        verts: np.ndarray,
+        faces: Sequence[Sequence[int]] | np.ndarray,
+        colors: np.ndarray | Color,
+        mat: str = "matte",
+    ) -> int:
+        v = np.asarray(verts, dtype=np.float64).reshape(-1, 3)
+        if len(v) == 0:
+            return 0
+        if isinstance(faces, np.ndarray) and faces.ndim == 2 and faces.shape[1] == 3:
+            tris = faces.astype(np.int32, copy=False)
+        else:
+            tri_list: list[tuple[int, int, int]] = []
+            for f in faces:
+                tri_list.extend(_triangulate(f))
+            if not tri_list:
+                return 0
+            tris = np.asarray(tri_list, dtype=np.int32)
 
-    def finish(self, verts, faces, color: Color, mat: str = "matte"):
-        rgba = (float(color[0]), float(color[1]), float(color[2]), 1.0)
-        for v in verts:
-            v[self.col] = rgba
-        idx = MAT[mat]
-        made = []
-        for f in faces:
-            try:
-                face = self.bm.faces.new(f)
-            except ValueError:  # duplicate face
-                continue
-            face.material_index = idx
-            made.append(face)
-        return made
+        col_arr = np.asarray(colors, dtype=np.float64)
+        if col_arr.ndim == 1:
+            c = np.broadcast_to(col_arr[:3], (len(v), 3)).copy()
+        else:
+            c = col_arr[:, :3].copy()
+
+        base = self._n_verts
+        self._verts.append(v)
+        self._colors.append(c)
+        self._faces.append(tris + base)
+        self._mats.append(np.full(len(tris), MAT.get(mat, 0), dtype=np.int32))
+        self._n_verts += len(v)
+        return len(tris)
 
     # ------------------------------------------------------------ primitives
-    def box(self, x0, y0, z0, x1, y1, z1, color: Color, mat: str = "matte"):
+    def add_mesh(
+        self,
+        vertices: np.ndarray,
+        faces: np.ndarray,
+        color: Color | np.ndarray = (0.6, 0.6, 0.6),
+        mat: str = "matte",
+        offset: Sequence[float] | None = None,
+    ) -> int:
+        """Add an arbitrary triangulated mesh (vertices (N,3), faces (M,3))."""
+        v = np.asarray(vertices, dtype=np.float64).reshape(-1, 3).copy()
+        if offset is not None:
+            v += np.asarray(offset, dtype=np.float64).reshape(1, 3)
+        return self._add_chunk(v, np.asarray(faces, dtype=np.int32).reshape(-1, 3), color, mat)
+
+    def add_build123d(
+        self,
+        shape: Any,
+        color: Color = (0.6, 0.6, 0.6),
+        mat: str = "matte",
+        tolerance: float = 0.01,
+        angular_tolerance: float = 0.2,
+        offset: Sequence[float] | None = None,
+        scale_factor: float = 1.0,
+    ) -> int:
+        """Tessellate a ``build123d`` Shape/Part/Solid/Compound and add it to this builder.
+
+        ``build123d`` uses Z-up coordinates just like ``MeshBuilder``. If your CAD part was
+        authored in millimeters, pass ``scale_factor=0.001`` to convert to meters.
+        """
+        obj = getattr(shape, "part", shape)
+        if not hasattr(obj, "tessellate"):
+            raise TypeError(f"Expected a build123d Shape/Part with .tessellate(), got {type(shape).__name__}")
+        raw_verts, raw_tris = obj.tessellate(tolerance, angular_tolerance)
+        if not raw_verts or not raw_tris:
+            return 0
+        verts = np.asarray([[float(p.X), float(p.Y), float(p.Z)] for p in raw_verts], dtype=np.float64)
+        if scale_factor != 1.0:
+            verts *= float(scale_factor)
+        faces = np.asarray(raw_tris, dtype=np.int32).reshape(-1, 3)
+        return self.add_mesh(verts, faces, color=color, mat=mat, offset=offset)
+
+    def box(self, x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, color: Color, mat: str = "matte"):
         """Axis-aligned box from two corners (any order)."""
-        x0, x1 = sorted((x0, x1))
-        y0, y1 = sorted((y0, y1))
-        z0, z1 = sorted((z0, z1))
-        p = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-        v = [self._v(c) for c in p]
-        return self.finish(
-            v,
-            [(v[0], v[3], v[2], v[1]), (v[4], v[5], v[6], v[7]), (v[0], v[1], v[5], v[4]), (v[1], v[2], v[6], v[5]), (v[2], v[3], v[7], v[6]), (v[3], v[0], v[4], v[7])],
-            color,
-            mat,
+        x0, x1 = sorted((float(x0), float(x1)))
+        y0, y1 = sorted((float(y0), float(y1)))
+        z0, z1 = sorted((float(z0), float(z1)))
+        p = np.array(
+            [
+                (x0, y0, z0),
+                (x1, y0, z0),
+                (x1, y1, z0),
+                (x0, y1, z0),
+                (x0, y0, z1),
+                (x1, y0, z1),
+                (x1, y1, z1),
+                (x0, y1, z1),
+            ],
+            dtype=np.float64,
         )
+        faces = [
+            (0, 3, 2, 1),
+            (4, 5, 6, 7),
+            (0, 1, 5, 4),
+            (1, 2, 6, 5),
+            (2, 3, 7, 6),
+            (3, 0, 4, 7),
+        ]
+        return self._add_chunk(p, faces, color, mat)
 
-    def obox(self, center, ax, ay, az, hx, hy, hz, color: Color, mat: str = "matte"):
+    def obox(self, center, ax, ay, az, hx: float, hy: float, hz: float, color: Color, mat: str = "matte"):
         """Oriented box: centre, three axis directions (normalised here), half sizes."""
-        from mathutils import Vector
-
-        c = Vector(center)
-        ax = Vector(ax).normalized() * hx
-        ay = Vector(ay).normalized() * hy
-        az = Vector(az).normalized() * hz
-        v = [self._v(c + sx * ax + sy * ay + sz * az) for sz in (-1, 1) for sy in (-1, 1) for sx in (-1, 1)]
-        return self.finish(
-            v,
-            [(v[0], v[2], v[3], v[1]), (v[4], v[5], v[7], v[6]), (v[0], v[1], v[5], v[4]), (v[1], v[3], v[7], v[5]), (v[3], v[2], v[6], v[7]), (v[2], v[0], v[4], v[6])],
-            color,
-            mat,
+        c = np.asarray(center, dtype=np.float64)
+        vx = _unit(ax) * float(hx)
+        vy = _unit(ay) * float(hy)
+        vz = _unit(az) * float(hz)
+        p = np.array(
+            [c + sx * vx + sy * vy + sz * vz for sz in (-1, 1) for sy in (-1, 1) for sx in (-1, 1)],
+            dtype=np.float64,
         )
+        faces = [
+            (0, 2, 3, 1),
+            (4, 5, 7, 6),
+            (0, 1, 5, 4),
+            (1, 3, 7, 5),
+            (3, 2, 6, 7),
+            (2, 0, 4, 6),
+        ]
+        return self._add_chunk(p, faces, color, mat)
 
-    def bar(self, a, b, width, depth, color: Color, mat: str = "matte", up=(0, 0, 1)):
+    def bar(self, a, b, width: float, depth: float, color: Color, mat: str = "matte", up=(0, 0, 1)):
         """Rectangular bar between two points (mullions, rails, rotated strips)."""
-        from mathutils import Vector
+        pa = np.asarray(a, dtype=np.float64)
+        pb = np.asarray(b, dtype=np.float64)
+        d = pb - pa
+        length = float(np.linalg.norm(d))
+        if length < 1e-9:
+            return 0
+        dn = d / length
+        u = _unit(np.asarray(up, dtype=np.float64))
+        if abs(float(np.dot(dn, u))) > 0.99:
+            u = np.array([1.0, 0.0, 0.0])
+        side = _unit(np.cross(dn, u))
+        return self.obox(0.5 * (pa + pb), dn, side, np.cross(side, dn), length / 2, width / 2, depth / 2, color, mat)
 
-        a, b = Vector(a), Vector(b)
-        d = b - a
-        u = Vector(up)
-        if abs(d.normalized().dot(u)) > 0.99:
-            u = Vector((1, 0, 0))
-        side = d.cross(u).normalized()
-        return self.obox((a + b) / 2, d, side, side.cross(d), d.length / 2, width / 2, depth / 2, color, mat)
-
-    def cyl(self, a, b, r, color: Color, mat: str = "matte", seg: int = 24, r2: float | None = None, caps: bool = True, smooth: bool = True):
+    def cyl(
+        self,
+        a,
+        b,
+        r: float,
+        color: Color,
+        mat: str = "matte",
+        seg: int = 24,
+        r2: float | None = None,
+        caps: bool = True,
+        smooth: bool = True,
+    ):
         """Cylinder / cone frustum from point a to point b."""
-        from mathutils import Vector
-
-        a, b = Vector(a), Vector(b)
-        ax = (b - a).normalized()
-        t = ax.orthogonal().normalized()
-        s = ax.cross(t)
-        r2 = r if r2 is None else r2
-        ring = [t * math.cos(2 * math.pi * i / seg) + s * math.sin(2 * math.pi * i / seg) for i in range(seg)]
-        ra = [self._v(a + d * r) for d in ring]
-        rb = [self._v(b + d * r2) for d in ring]
-        faces = [(ra[i], ra[(i + 1) % seg], rb[(i + 1) % seg], rb[i]) for i in range(seg)]
+        del smooth  # kept for API compatibility with Blender version
+        pa = np.asarray(a, dtype=np.float64)
+        pb = np.asarray(b, dtype=np.float64)
+        ax = _unit(pb - pa)
+        t = _orthogonal(ax)
+        s = np.cross(ax, t)
+        r2_val = float(r if r2 is None else r2)
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        ring = np.outer(np.cos(angles), t) + np.outer(np.sin(angles), s)
+        ra = pa + ring * float(r)
+        rb = pb + ring * r2_val
+        verts = np.vstack([ra, rb])
+        faces: list[tuple[int, ...]] = [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)]
         if caps:
-            faces += [tuple(reversed(ra)), tuple(rb)]
-        made = self.finish(ra + rb, faces, color, mat)
-        if smooth:
-            for f in made[:seg]:
-                f.smooth = True
-        return made
+            faces.append(tuple(range(seg - 1, -1, -1)))
+            faces.append(tuple(range(seg, 2 * seg)))
+        return self._add_chunk(verts, faces, color, mat)
 
-    def ring(self, center, normal, r_in, r_out, depth, color: Color, mat: str = "matte", seg: int = 48):
+    def ring(self, center, normal, r_in: float, r_out: float, depth: float, color: Color, mat: str = "matte", seg: int = 48):
         """Flat annulus with thickness (clock rims, collars, pendant tiers)."""
-        from mathutils import Vector
-
-        c = Vector(center)
-        n = Vector(normal).normalized()
-        t = n.orthogonal().normalized()
-        s = n.cross(t)
-
-        def circ(r, off):
-            return [self._v(c + n * off + (t * math.cos(2 * math.pi * i / seg) + s * math.sin(2 * math.pi * i / seg)) * r) for i in range(seg)]
-
-        fo, fi, bo, bi = circ(r_out, depth / 2), circ(r_in, depth / 2), circ(r_out, -depth / 2), circ(r_in, -depth / 2)
-        faces = []
+        c = np.asarray(center, dtype=np.float64)
+        n = _unit(normal)
+        t = _orthogonal(n)
+        s = np.cross(n, t)
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        unit_ring = np.outer(np.cos(angles), t) + np.outer(np.sin(angles), s)
+        fo = c + n * (depth / 2) + unit_ring * r_out
+        fi = c + n * (depth / 2) + unit_ring * r_in
+        bo = c - n * (depth / 2) + unit_ring * r_out
+        bi = c - n * (depth / 2) + unit_ring * r_in
+        verts = np.vstack([fo, fi, bo, bi])
+        faces: list[tuple[int, int, int, int]] = []
         for i in range(seg):
             j = (i + 1) % seg
-            faces += [(fi[i], fi[j], fo[j], fo[i]), (bo[i], bo[j], bi[j], bi[i]), (fo[i], fo[j], bo[j], bo[i]), (bi[i], bi[j], fi[j], fi[i])]
-        return self.finish(fo + fi + bo + bi, faces, color, mat)
+            # offsets: fo=0, fi=seg, bo=2*seg, bi=3*seg
+            faces.append((seg + i, seg + j, j, i))
+            faces.append((2 * seg + i, 2 * seg + j, 3 * seg + j, 3 * seg + i))
+            faces.append((i, j, 2 * seg + j, 2 * seg + i))
+            faces.append((3 * seg + i, 3 * seg + j, seg + j, seg + i))
+        return self._add_chunk(verts, faces, color, mat)
 
-    def disc(self, center, normal, r, color: Color, mat: str = "matte", seg: int = 32):
+    def disc(self, center, normal, r: float, color: Color, mat: str = "matte", seg: int = 32):
         """Single-sided disc facing ``normal`` (downlights, table tops seen from above)."""
-        from mathutils import Vector
-
-        c = Vector(center)
-        n = Vector(normal).normalized()
-        t = n.orthogonal().normalized()
-        s = n.cross(t)
-        v = [self._v(c + (t * math.cos(2 * math.pi * i / seg) + s * math.sin(2 * math.pi * i / seg)) * r) for i in range(seg)]
-        if t.cross(s).dot(n) < 0:
-            v.reverse()
-        return self.finish(v, [tuple(v)], color, mat)
+        c = np.asarray(center, dtype=np.float64)
+        n = _unit(normal)
+        t = _orthogonal(n)
+        s = np.cross(n, t)
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        verts = c + (np.outer(np.cos(angles), t) + np.outer(np.sin(angles), s)) * float(r)
+        idx = list(range(seg))
+        if float(np.dot(np.cross(t, s), n)) < 0:
+            idx.reverse()
+        return self._add_chunk(verts, [tuple(idx)], color, mat)
 
     def quad(self, corners: Iterable, color: Color, mat: str = "matte"):
         """Single polygon from 3+ corners in counter-clockwise order (as seen from its front)."""
-        v = [self._v(c) for c in corners]
-        return self.finish(v, [tuple(v)], color, mat)
+        verts = np.asarray(list(corners), dtype=np.float64).reshape(-1, 3)
+        return self._add_chunk(verts, [tuple(range(len(verts)))], color, mat)
 
     def grid_quad(self, origin, du, dv, nu: int, nv: int, color_fn: Callable[[float, float], Color], mat: str = "matte"):
-        """Subdivided rectangle with a colour per vertex from ``color_fn(s, t)`` (s,t in 0..1).
-
-        Use it to bake gradients/images into vertex colours (e.g. a video-wall graphic).
-        Vertices are shared inside the grid, so colours blend smoothly.
-        """
-        from mathutils import Vector
-
-        o, du, dv = Vector(origin), Vector(du), Vector(dv)
-        grid = {}
+        """Subdivided rectangle with a colour per vertex from ``color_fn(s, t)`` (s,t in 0..1)."""
+        o = np.asarray(origin, dtype=np.float64)
+        u = np.asarray(du, dtype=np.float64)
+        v = np.asarray(dv, dtype=np.float64)
+        verts = np.empty(((nu + 1) * (nv + 1), 3), dtype=np.float64)
+        cols = np.empty(((nu + 1) * (nv + 1), 3), dtype=np.float64)
         for i in range(nu + 1):
+            s = i / nu
             for j in range(nv + 1):
-                s, t = i / nu, j / nv
-                v = self._v(o + du * s + dv * t)
+                t = j / nv
+                k = i * (nv + 1) + j
+                verts[k] = o + u * s + v * t
                 c = color_fn(s, t)
-                v[self.col] = (c[0], c[1], c[2], 1.0)
-                grid[i, j] = v
-        idx = MAT[mat]
+                cols[k] = (float(c[0]), float(c[1]), float(c[2]))
+        faces: list[tuple[int, int, int, int]] = []
         for i in range(nu):
             for j in range(nv):
-                self.bm.faces.new((grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1])).material_index = idx
+                a = i * (nv + 1) + j
+                b = (i + 1) * (nv + 1) + j
+                c_idx = (i + 1) * (nv + 1) + (j + 1)
+                d = i * (nv + 1) + (j + 1)
+                faces.append((a, b, c_idx, d))
+        return self._add_chunk(verts, faces, cols, mat)
 
-    def tiled_floor(self, x0, x1, y0, y1, tile=(1.2, 0.6), grout=0.006, color: Color = srgb(214, 200, 178), grout_color: Color = srgb(170, 158, 140), jitter=0.05, running_bond=True, thickness=0.02, seed=1, mat="gloss"):
-        """Floor of individual tiles over a grout bed — survives publish as real geometry."""
-        import random
-
+    def tiled_floor(
+        self,
+        x0: float,
+        x1: float,
+        y0: float,
+        y1: float,
+        tile=(1.2, 0.6),
+        grout: float = 0.006,
+        color: Color = srgb(214, 200, 178),
+        grout_color: Color = srgb(170, 158, 140),
+        jitter: float = 0.05,
+        running_bond: bool = True,
+        thickness: float = 0.02,
+        seed: int = 1,
+        mat: str = "gloss",
+    ):
+        """Floor of individual tiles over a grout bed — survives upload as real geometry."""
         rnd = random.Random(seed)
         tw, th = tile
         self.box(x0, y0, -thickness - 0.04, x1, y1, -thickness, grout_color)
@@ -216,19 +357,37 @@ class MeshBuilder:
             while x < x1 - 1e-6:
                 xa, xb = max(x, x0), min(x + tw, x1)
                 if xb - xa > 0.02:
-                    self.box(xa + grout, ya + grout, -thickness, xb - grout, y - grout, 0.0, scale(color, 1 + rnd.uniform(-jitter, jitter)), mat)
+                    self.box(
+                        xa + grout,
+                        ya + grout,
+                        -thickness,
+                        xb - grout,
+                        y - grout,
+                        0.0,
+                        scale(color, 1 + rnd.uniform(-jitter, jitter)),
+                        mat,
+                    )
                 x += tw
             y, row = ya, row + 1
 
-    def slats(self, start, end, at, z0, z1, along: str = "x", facing: int = -1, pitch=0.045, radius=0.016, color: Color = srgb(184, 120, 60), mat="matte", vary=0.12, seed=2, seg=8):
-        """Vertical half-round wood slats (acoustic slat walls).
-
-        ``along="x"``: slats spaced from x=start..end on the plane y=at, bulging toward ``facing``*Y.
-        ``along="y"``: spaced over y on the plane x=at, bulging toward ``facing``*X.
-        Each slat gets a slightly different tone (``vary``), which reads well in vertex colours.
-        """
-        import random
-
+    def slats(
+        self,
+        start: float,
+        end: float,
+        at: float,
+        z0: float,
+        z1: float,
+        along: str = "x",
+        facing: int = -1,
+        pitch: float = 0.045,
+        radius: float = 0.016,
+        color: Color = srgb(184, 120, 60),
+        mat: str = "matte",
+        vary: float = 0.12,
+        seed: int = 2,
+        seg: int = 8,
+    ):
+        """Vertical half-round wood slats (acoustic slat walls)."""
         rnd = random.Random(seed)
         n = int(abs(end - start) / pitch)
         step = pitch if end > start else -pitch
@@ -239,62 +398,145 @@ class MeshBuilder:
                 a = math.pi * i / (seg - 1)
                 t, d = c + radius * math.cos(a), at + facing * radius * math.sin(a)
                 pts.append((t, d) if along == "x" else (d, t))
-            vb = [self._v((p[0], p[1], z0)) for p in pts]
-            vt = [self._v((p[0], p[1], z1)) for p in pts]
-            faces = [(vb[i], vb[i + 1], vt[i + 1], vt[i]) for i in range(seg - 1)]
-            for f in self.finish(vb + vt, faces, scale(color, 1 + rnd.uniform(-vary, vary)), mat):
-                f.smooth = True
-        self.bm.normal_update()
+            vb = [(p[0], p[1], z0) for p in pts]
+            vt = [(p[0], p[1], z1) for p in pts]
+            verts = np.asarray(vb + vt, dtype=np.float64)
+            faces = [(i, i + 1, seg + i + 1, seg + i) for i in range(seg - 1)]
+            self._add_chunk(verts, faces, scale(color, 1 + rnd.uniform(-vary, vary)), mat)
 
     # ------------------------------------------------------------ editing
+    def _compact(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        if not self._verts:
+            return (
+                np.zeros((0, 3), dtype=np.float64),
+                np.zeros((0, 3), dtype=np.int32),
+                np.zeros((0, 3), dtype=np.float64),
+                np.zeros((0,), dtype=np.int32),
+            )
+        verts = np.concatenate(self._verts, axis=0)
+        faces = np.concatenate(self._faces, axis=0)
+        cols = np.concatenate(self._colors, axis=0)
+        mats = np.concatenate(self._mats, axis=0)
+        self._verts = [verts]
+        self._faces = [faces]
+        self._colors = [cols]
+        self._mats = [mats]
+        self._n_verts = len(verts)
+        return verts, faces, cols, mats
+
     def delete_where(self, pred: Callable[[float, float, float], bool]) -> int:
-        """Delete vertices (and their faces) whose room-space position satisfies ``pred(x, y, z)``.
-
-        Primitives own their vertices, so pick regions that contain whole pieces.
-        """
-        import bmesh
-
-        dead = [v for v in self.bm.verts if pred(v.co.x, v.co.y, v.co.z)]
-        bmesh.ops.delete(self.bm, geom=dead, context="VERTS")
-        return len(dead)
+        """Delete vertices (and any incident faces) where ``pred(x, y, z)`` is True."""
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        dead = np.array([bool(pred(float(v[0]), float(v[1]), float(v[2]))) for v in verts], dtype=bool)
+        n_dead = int(dead.sum())
+        if n_dead == 0:
+            return 0
+        keep_v = ~dead
+        keep_f = keep_v[faces].all(axis=1)
+        new_idx = np.full(len(verts), -1, dtype=np.int32)
+        new_idx[keep_v] = np.arange(int(keep_v.sum()), dtype=np.int32)
+        kept_verts = verts[keep_v]
+        kept_cols = cols[keep_v]
+        kept_faces = new_idx[faces[keep_f]]
+        kept_mats = mats[keep_f]
+        self._verts = [kept_verts] if len(kept_verts) else []
+        self._colors = [kept_cols] if len(kept_cols) else []
+        self._faces = [kept_faces] if len(kept_faces) else []
+        self._mats = [kept_mats] if len(kept_mats) else []
+        self._n_verts = len(kept_verts)
+        return n_dead
 
     @classmethod
+    def from_glb(cls, path: str | Path, frame=None) -> "MeshBuilder":
+        """Load a binary GLB file into a builder (transformed into ``frame`` if given)."""
+        mesh = read_glb(path, to_z_up=True)
+        b = cls()
+        if len(mesh.vertices) > 0 and len(mesh.faces) > 0:
+            verts = frame.to_room(mesh.vertices) if frame is not None else mesh.vertices
+            b._add_chunk(verts, mesh.faces, mesh.colors)
+        return b
+
+    # ------------------------------------------------------------ output
+    def to_arrays(self, frame=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return ``(vertices_z_up, faces, linear_rgb)`` in world Z-up coordinates."""
+        verts, faces, cols, _ = self._compact()
+        if frame is not None and len(verts) > 0:
+            verts = frame.to_world(verts)
+        return verts, faces, cols
+
+    def write_glb(self, path: str | Path, frame=None) -> dict[str, Any]:
+        """Write this builder's geometry as a Brush-compatible Y-up binary GLB."""
+        verts, faces, cols = self.to_arrays(frame=frame)
+        return write_glb(path, verts, faces, cols, from_z_up=True, colors_linear=True)
+
+    # ------------------------------------------------------------ optional Blender bridge
+    @classmethod
     def from_brushmesh(cls, frame, obj=None) -> "MeshBuilder":
-        """Load BrushMesh's current geometry into a builder, transformed into room coordinates."""
+        """Load Blender's BrushMesh into a builder (Blender-only)."""
+        import bpy
+
+        obj = obj or bpy.data.objects["BrushMesh"]
+        me = obj.data
+        me.calc_loop_triangles()
+        n = len(me.vertices)
+        co = np.empty(n * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3).astype(np.float64)
+        m = np.array(obj.matrix_world)
+        world = co @ m[:3, :3].T + m[:3, 3]
+        room = frame.to_room(world) if frame is not None else world
+        tris = np.array([list(t.vertices) for t in me.loop_triangles], dtype=np.int32).reshape(-1, 3)
+        attr = me.color_attributes.get("Col")
+        if attr is not None and attr.domain == "POINT":
+            col = np.empty(n * 4, np.float32)
+            attr.data.foreach_get("color", col)
+            rgb = col.reshape(-1, 4)[:, :3].astype(np.float64)
+        else:
+            rgb = np.full((n, 3), 0.5)
+        b = cls()
+        b._add_chunk(room, tris, rgb)
+        return b
+
+    def write(self, frame, obj=None, free: bool = True):
+        """Write into Blender's BrushMesh object (Blender-only)."""
+        del free
         import bmesh
         import bpy
 
         obj = obj or bpy.data.objects["BrushMesh"]
+        verts, faces, cols = self.to_arrays(frame=frame)
+        _, _, _, mats = self._compact()
+        inv = np.linalg.inv(np.array(obj.matrix_world))
+        local = verts @ inv[:3, :3].T + inv[:3, 3]
+
         bm = bmesh.new()
-        bm.from_mesh(obj.data)
-        bm.transform(frame.matrix().inverted() @ obj.matrix_world)
-        return cls(bm)
-
-    # ------------------------------------------------------------ output
-    def write(self, frame, obj=None, free: bool = True):
-        """Replace ``obj`` (default BrushMesh) geometry with this builder's, converting room -> object space.
-
-        Keeps the object, its transform and name, so Brush pull/publish and the capture cameras stay valid.
-        """
-        import bpy
-
-        obj = obj or bpy.data.objects["BrushMesh"]
-        self.bm.transform(obj.matrix_world.inverted() @ frame.matrix())
+        col_layer = bm.verts.layers.float_color.new("Col")
+        bm_verts = []
+        for p, c in zip(local, cols):
+            v = bm.verts.new((float(p[0]), float(p[1]), float(p[2])))
+            v[col_layer] = (float(c[0]), float(c[1]), float(c[2]), 1.0)
+            bm_verts.append(v)
+        for tri, midx in zip(faces, mats):
+            try:
+                f = bm.faces.new((bm_verts[int(tri[0])], bm_verts[int(tri[1])], bm_verts[int(tri[2])]))
+                f.material_index = int(midx)
+            except ValueError:
+                continue
         me = obj.data
-        self.bm.to_mesh(me)
+        bm.to_mesh(me)
+        bm.free()
         attr = me.color_attributes.get("Col")
         if attr is not None:
             me.color_attributes.active_color = attr
         ensure_materials(me)
         me.update()
-        stats = dict(verts=len(me.vertices), faces=len(me.polygons))
-        if free:
-            self.bm.free()
-        return stats
+        return dict(verts=len(me.vertices), faces=len(me.polygons))
 
 
 def ensure_materials(me) -> None:
-    """Give ``me`` exactly the three Col-driven slots (MX_Matte, MX_Gloss, MX_Glow)."""
+    """Give ``me`` exactly the three Col-driven slots (MX_Matte, MX_Gloss, MX_Glow) (Blender-only)."""
     import bpy
 
     def make(name: str, kind: str):
