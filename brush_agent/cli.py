@@ -33,6 +33,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         keep_workdir=args.keep_workdir,
         python_executable=sys.executable,
         reasoning_effort=args.reasoning_effort,
+        backend=args.backend,
+        vision=args.vision,
+        max_turns=args.max_turns,
+        temperature=args.temperature,
     )
 
     def _on_event(ev: dict) -> None:
@@ -91,6 +95,10 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         opencode_bin=args.opencode_bin,
         timeout_seconds=args.timeout,
         reasoning_effort=args.reasoning_effort,
+        backend=args.backend,
+        vision=args.vision,
+        max_turns=args.max_turns,
+        temperature=args.temperature,
         task_filter=task_filter,
         work_root=args.work_root,
     )
@@ -142,6 +150,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional reasoning effort passed to provider (e.g. 'none', 'low', 'medium', 'high')",
     )
+    p_run.add_argument(
+        "--backend",
+        choices=("native", "opencode"),
+        default="native",
+        help="Agent harness backend: 'native' (lean Python loop) or 'opencode' (OpenCode CLI)",
+    )
+    p_run.add_argument("--vision", action="store_true", help="Attach 2x2 preview PNGs in native backend")
+    p_run.add_argument("--max-turns", type=int, default=5, help="Max code/verify turns in native backend (default: 5)")
+    p_run.add_argument("--temperature", type=float, default=0.1, help="Sampling temperature in native backend")
     p_run.add_argument("--workdir", default=None, help="Persistent workspace directory (default: temporary directory)")
     p_run.add_argument("--keep-workdir", action="store_true", help="Keep temporary workspace directory after exit")
     p_run.add_argument("--json", action="store_true", help="Print structured JSON result to stdout")
@@ -184,6 +201,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional reasoning effort passed to provider (e.g. 'none', 'low', 'medium', 'high')",
     )
+    p_bench.add_argument(
+        "--backend",
+        choices=("native", "opencode"),
+        default="native",
+        help="Agent harness backend: 'native' (lean Python loop) or 'opencode' (OpenCode CLI)",
+    )
+    p_bench.add_argument("--vision", action="store_true", help="Attach 2x2 preview PNGs in native backend")
+    p_bench.add_argument("--max-turns", type=int, default=5, help="Max code/verify turns in native backend (default: 5)")
+    p_bench.add_argument("--temperature", type=float, default=0.1, help="Sampling temperature in native backend")
     p_bench.add_argument("--tasks", nargs="*", default=None, help="Optional subset of task IDs to run")
     p_bench.add_argument("--work-root", default=None, help="Directory for cached benchmark files and predicted GLBs")
     p_bench.add_argument("--out", default=None, help="Optional path to write full JSON benchmark report")

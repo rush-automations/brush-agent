@@ -28,6 +28,7 @@ from .builder import MAT, MeshBuilder, scale, srgb
 from .frame import RoomFrame
 from .glb import (
     GLBMesh,
+    inspect_components,
     inspect_glb,
     is_valid_glb,
     linear_to_srgb_u8,

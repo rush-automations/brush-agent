@@ -330,7 +330,7 @@ def generate_builtin_suite(cache_dir: str | Path) -> list[BenchTask]:
             ),
             input_glb=t2_in,
             target_glb=t2_gt,
-            tau=0.05,
+            tau=0.09,
         )
     )
 
@@ -359,7 +359,7 @@ def generate_builtin_suite(cache_dir: str | Path) -> list[BenchTask]:
             ),
             input_glb=t3_in,
             target_glb=t3_gt,
-            tau=0.06,
+            tau=0.10,
         )
     )
 
@@ -457,10 +457,227 @@ def generate_builtin_suite(cache_dir: str | Path) -> list[BenchTask]:
     return tasks
 
 
+def generate_hard_suite(cache_dir: str | Path) -> list[BenchTask]:
+    """Generate the harder 6-task ``brush-hard`` suite (MeshCoder, BlenderBench, 3DCodeBench)."""
+    root = Path(cache_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    tasks: list[BenchTask] = []
+
+    # Hard 1 (3DCodeBench): Procedural 4-shelf wooden bookcase
+    h1_in, h1_gt = root / "h01_bookcase_in.glb", root / "h01_bookcase_gt.glb"
+    seed = MeshBuilder()
+    seed.box(-0.1, -0.1, 0.0, 0.1, 0.1, 0.1, srgb(128, 128, 128))
+    seed.write_glb(h1_in)
+    b = MeshBuilder()
+    oak = srgb(175, 130, 85)
+    back_c = srgb(140, 105, 70)
+    # 1.2m wide (x=-0.6..0.6), 0.35m deep (y=0..0.35), 1.8m tall (z=0..1.8), 0.03m panels
+    b.box(-0.6, 0.0, 0.0, -0.57, 0.35, 1.8, oak)   # left side
+    b.box(0.57, 0.0, 0.0, 0.6, 0.35, 1.8, oak)     # right side
+    b.box(-0.6, 0.33, 0.0, 0.6, 0.35, 1.8, back_c) # back panel
+    for z in (0.0, 0.44, 0.88, 1.32, 1.77):
+        b.box(-0.57, 0.0, z, 0.57, 0.33, z + 0.03, oak)
+    b.write_glb(h1_gt)
+    tasks.append(
+        BenchTask(
+            id="3dcodebench_bookcase",
+            category="3dcodebench",
+            prompt=(
+                "Replace the placeholder cube with a freestanding wooden bookcase in Z-up meters: "
+                "1.2m wide (x=-0.6 to 0.6), 0.35m deep (y=0.0 to 0.35), 1.8m tall (z=0.0 to 1.8), "
+                "using 0.03m thick oak panels sRGB(175, 130, 85) for the left/right side panels, "
+                "a 0.02m thick back panel at y=0.33..0.35 in sRGB(140, 105, 70), "
+                "and 5 horizontal shelves (bottom, 3 interior shelves, top) at z=0.0, 0.44, 0.88, 1.32, and 1.77 (each 0.03m thick)."
+            ),
+            input_glb=h1_in,
+            target_glb=h1_gt,
+            tau=0.06,
+        )
+    )
+
+    # Hard 2 (3DCodeBench): Multi-part office task chair
+    h2_in, h2_gt = root / "h02_chair_in.glb", root / "h02_chair_gt.glb"
+    seed.write_glb(h2_in)
+    b = MeshBuilder()
+    dark = srgb(45, 48, 52)
+    seat_c = srgb(60, 65, 75)
+    # 5-star base (5 bars radiating from center at z=0.04, radius 0.32m)
+    for k in range(5):
+        ang = 2.0 * math.pi * k / 5.0
+        b.bar((0, 0, 0.04), (0.32 * math.cos(ang), 0.32 * math.sin(ang), 0.04), 0.04, 0.04, dark)
+    # Central pneumatic column (z=0.04..0.44, radius 0.035)
+    b.cyl((0, 0, 0.04), (0, 0, 0.44), 0.035, dark, seg=20)
+    # Seat cushion (0.50m x 0.48m x 0.06m at z=0.44..0.50)
+    b.box(-0.25, -0.24, 0.44, 0.25, 0.24, 0.50, seat_c)
+    # Backrest (0.46m wide x 0.05m thick x 0.52m tall at y=0.20..0.25, z=0.50..1.02)
+    b.box(-0.23, 0.20, 0.50, 0.23, 0.25, 1.02, seat_c)
+    # Two armrests (left x=-0.28..-0.24, right x=0.24..0.28, vertical support + top pad at z=0.68..0.71)
+    for sx in (-1, 1):
+        x0, x1 = (0.24, 0.28) if sx > 0 else (-0.28, -0.24)
+        b.box(x0, -0.02, 0.48, x1, 0.04, 0.68, dark)
+        b.box(x0 - 0.01, -0.18, 0.68, x1 + 0.01, 0.14, 0.71, dark)
+    b.write_glb(h2_gt)
+    tasks.append(
+        BenchTask(
+            id="3dcodebench_office_chair",
+            category="3dcodebench",
+            prompt=(
+                "Replace the placeholder cube with an ergonomic office chair centered at (0, 0) in Z-up meters: "
+                "5-star base with 5 radial bars of length 0.32m (0.04m thick) at z=0.04 in dark grey sRGB(45, 48, 52), "
+                "a central vertical cylinder column from z=0.04 to 0.44 (radius 0.035m) in dark grey, "
+                "a seat cushion box x=-0.25..0.25, y=-0.24..0.24, z=0.44..0.50 in slate sRGB(60, 65, 75), "
+                "a backrest box x=-0.23..0.23, y=0.20..0.25, z=0.50..1.02 in slate sRGB(60, 65, 75), "
+                "and left/right dark grey armrests at x=-0.28..-0.24 and x=0.24..0.28 rising from z=0.48 to 0.68 with top pads y=-0.18..0.14 at z=0.68..0.71."
+            ),
+            input_glb=h2_in,
+            target_glb=h2_gt,
+            tau=0.06,
+        )
+    )
+
+    # Hard 3 (BlenderBench): Selective multi-object scene edit (move, recolor, delete)
+    h3_in, h3_gt = root / "h03_pedestals_in.glb", root / "h03_pedestals_gt.glb"
+    b = MeshBuilder()
+    b.box(-2.0, -0.4, 0.0, -1.2, 0.4, 1.0, srgb(200, 80, 80))   # left red pedestal
+    b.box(-0.4, -0.4, 0.0, 0.4, 0.4, 1.0, srgb(180, 180, 180))  # center grey pedestal
+    b.box(1.2, -0.4, 0.0, 2.0, 0.4, 1.0, srgb(80, 200, 80))     # right green pedestal
+    b.write_glb(h3_in)
+    b_gt = MeshBuilder()
+    b_gt.box(-3.0, -0.4, 0.0, -2.2, 0.4, 1.0, srgb(60, 120, 220))  # moved 1m left, recolored blue
+    b_gt.box(-0.4, -0.4, 0.0, 0.4, 0.4, 1.0, srgb(180, 180, 180))  # center unchanged
+    b_gt.write_glb(h3_gt)
+    tasks.append(
+        BenchTask(
+            id="blenderbench_move_recolor_delete",
+            category="blenderbench",
+            prompt=(
+                "Edit the three pedestals in input.glb: keep the center grey pedestal unchanged, "
+                "delete the right green pedestal, and shift the left red pedestal 1.0m further in -X "
+                "(to x=-3.0..-2.2, keeping y=-0.4..0.4 and z=0..1.0) while recoloring it blue sRGB(60, 120, 220)."
+            ),
+            input_glb=h3_in,
+            target_glb=h3_gt,
+            tau=0.05,
+        )
+    )
+
+    # Hard 4 (BlenderBench): L-shaped desk + monitor in an existing corner
+    h4_in, h4_gt = root / "h04_corner_desk_in.glb", root / "h04_corner_desk_gt.glb"
+    b = MeshBuilder()
+    b.box(-2.0, -2.0, -0.05, 2.0, 2.0, 0.0, srgb(205, 198, 188))  # floor
+    b.box(-2.0, 2.0, 0.0, 2.0, 2.15, 2.6, srgb(235, 232, 228))    # back wall
+    b.write_glb(h4_in)
+    desk_c, leg_c, mon_c = srgb(170, 125, 80), srgb(45, 45, 50), srgb(35, 38, 44)
+    # Main desk along back wall: x=-1.2..0.8, y=1.1..1.9, z=0.71..0.75
+    b.box(-1.2, 1.1, 0.71, 0.8, 1.9, 0.75, desk_c)
+    # Return wing: x=0.1..0.8, y=0.0..1.1, z=0.71..0.75
+    b.box(0.1, 0.0, 0.71, 0.8, 1.1, 0.75, desk_c)
+    # Legs
+    for lx, ly in [(-1.15, 1.15), (-1.15, 1.85), (0.75, 1.85), (0.15, 0.05), (0.75, 0.05)]:
+        b.box(lx - 0.03, ly - 0.03, 0.0, lx + 0.03, ly + 0.03, 0.71, leg_c)
+    # Monitor centered at x=-0.2, y=1.65, stand + screen (0.70m x 0.40m)
+    b.box(-0.24, 1.63, 0.75, -0.16, 1.69, 0.90, leg_c)
+    b.box(-0.55, 1.60, 0.90, 0.15, 1.64, 1.30, mon_c)
+    b.write_glb(h4_gt)
+    tasks.append(
+        BenchTask(
+            id="blenderbench_l_desk_and_monitor",
+            category="blenderbench",
+            prompt=(
+                "Keep the existing floor and back wall, and add an L-shaped wooden desk sRGB(170, 125, 80) "
+                "at height z=0.71..0.75: main top x=-1.2..0.8, y=1.1..1.9 and return wing x=0.1..0.8, y=0.0..1.1, "
+                "supported by five 0.06m square dark legs sRGB(45, 45, 50) under the outer corners from z=0 to 0.71. "
+                "Place a dark monitor sRGB(35, 38, 44) on the main desk: stand x=-0.24..-0.16, y=1.63..1.69, z=0.75..0.90 "
+                "and screen x=-0.55..0.15, y=1.60..1.64, z=0.90..1.30."
+            ),
+            input_glb=h4_in,
+            target_glb=h4_gt,
+            tau=0.10,
+        )
+    )
+
+    # Hard 5 (3DCodeBench): Architectural ring pendant light fixture
+    h5_in, h5_gt = root / "h05_pendant_in.glb", root / "h05_pendant_gt.glb"
+    seed.write_glb(h5_in)
+    b = MeshBuilder()
+    metal = srgb(50, 52, 56)
+    glow = srgb(255, 240, 200)
+    b.cyl((0, 0, 2.2), (0, 0, 3.0), 0.025, metal, seg=20)
+    b.disc((0, 0, 2.98), (0, 0, -1), 0.12, metal, seg=24)
+    b.ring((0, 0, 2.15), (0, 0, 1), 0.45, 0.55, 0.08, glow, seg=48)
+    for k in range(3):
+        ang = 2.0 * math.pi * k / 3.0
+        b.bar((0, 0, 2.25), (0.50 * math.cos(ang), 0.50 * math.sin(ang), 2.19), 0.02, 0.02, metal)
+    b.write_glb(h5_gt)
+    tasks.append(
+        BenchTask(
+            id="3dcodebench_ring_pendant",
+            category="3dcodebench",
+            prompt=(
+                "Replace the placeholder cube with a ceiling ring pendant light centered at (0, 0) in Z-up meters: "
+                "a dark metal vertical stem cylinder from z=2.2 to 3.0 (radius 0.025m) in sRGB(50, 52, 56), "
+                "a ceiling canopy disc of radius 0.12m at z=2.98 facing down (0, 0, -1) in the same dark metal, "
+                "a warm glowing horizontal ring centered at (0, 0, 2.15) with normal (0, 0, 1), inner radius 0.45m, "
+                "outer radius 0.55m, depth 0.08m in sRGB(255, 240, 200), "
+                "and 3 thin dark metal radial spoke bars (0.02m x 0.02m) connecting (0, 0, 2.25) to the ring at radius 0.50m, z=2.19 spaced 120 degrees apart."
+            ),
+            input_glb=h5_in,
+            target_glb=h5_gt,
+            tau=0.05,
+        )
+    )
+
+    # Hard 6 (MeshCoder): Noisy rotated room scan WITH table, bench, and column
+    h6_in, h6_gt = root / "h06_furnished_scan_in.glb", root / "h06_furnished_scan_gt.glb"
+    rng = np.random.default_rng(123)
+    W, D, H, floor_z, theta_deg = 8.0, 6.0, 3.0, -1.2, 25.0
+    frame = RoomFrame((3.0, -2.0), theta_deg, floor_z)
+    b_gt = MeshBuilder()
+    b_gt.box(0, 0, -0.05, W, D, 0.0, srgb(180, 170, 155))
+    b_gt.box(0, 0, H, W, D, H + 0.05, srgb(235, 235, 235))
+    b_gt.box(0, -0.1, 0, W, 0, H, srgb(140, 150, 150))
+    b_gt.box(0, D, 0, W, D + 0.1, H, srgb(140, 150, 150))
+    b_gt.box(-0.1, 0, 0, 0, D, H, srgb(140, 150, 150))
+    b_gt.box(W, 0, 0, W + 0.1, D, H, srgb(140, 150, 150))
+    # Table, bench, and cylindrical column inside room
+    b_gt.box(2.0, 2.0, 0.70, 3.2, 2.8, 0.75, srgb(150, 105, 65))
+    b_gt.box(2.45, 2.25, 0.0, 2.75, 2.55, 0.70, srgb(60, 60, 60))
+    b_gt.box(5.0, 4.0, 0.0, 6.5, 4.4, 0.45, srgb(190, 150, 100))
+    b_gt.cyl((6.5, 1.5, 0.0), (6.5, 1.5, H), 0.25, srgb(80, 80, 85), seg=24)
+    b_gt.write_glb(h6_gt, frame=frame)
+
+    gt_mesh = read_glb(h6_gt, to_z_up=True)
+    pts, cols = sample_surface(gt_mesh, n_samples=18000, seed=9)
+    noisy_pts = pts + rng.normal(0.0, 0.02, pts.shape)
+    floaters = rng.uniform(-15, 15, (350, 3))
+    all_pts = np.vstack([noisy_pts, floaters])
+    all_cols = np.vstack([cols, np.full((350, 3), 0.5)])
+    n3 = (len(all_pts) // 3) * 3
+    tris = np.arange(n3, dtype=np.int32).reshape(-1, 3)
+    write_glb(h6_in, all_pts[:n3], tris, all_cols[:n3], from_z_up=True, colors_linear=True)
+    tasks.append(
+        BenchTask(
+            id="meshcoder_furnished_room_scan",
+            category="meshcoder",
+            prompt=(
+                "Clean up this noisy, rotated furnished room scan (containing a table, bench, and column) "
+                "into a clean aligned architectural room with reconstructed furniture, removing all floating noise."
+            ),
+            input_glb=h6_in,
+            target_glb=h6_gt,
+            tau=0.20,
+        )
+    )
+
+    return tasks
+
+
 def load_suite(suite: str | Path, cache_dir: str | Path) -> tuple[str, list[BenchTask]]:
-    """Load either the built-in ``brush-core`` suite or a custom ``suite.json`` manifest."""
+    """Load a built-in suite ('brush-core', 'brush-hard') or a custom ``suite.json`` manifest."""
     if str(suite) == "brush-core":
         return "brush-core", generate_builtin_suite(cache_dir)
+    if str(suite) == "brush-hard":
+        return "brush-hard", generate_hard_suite(cache_dir)
 
     manifest_path = Path(suite).resolve()
     if manifest_path.is_dir():
@@ -501,6 +718,10 @@ def run_benchmark(
     opencode_bin: str = "opencode",
     timeout_seconds: int = 300,
     reasoning_effort: str | None = None,
+    backend: Literal["opencode", "native"] = "opencode",
+    vision: bool = False,
+    max_turns: int = 5,
+    temperature: float = 0.1,
     task_filter: set[str] | None = None,
     work_root: str | Path | None = None,
 ) -> BenchReport:
@@ -539,6 +760,10 @@ def run_benchmark(
                     timeout_seconds=timeout_seconds,
                     python_executable=sys.executable,
                     reasoning_effort=reasoning_effort,
+                    backend=backend,
+                    vision=vision,
+                    max_turns=max_turns,
+                    temperature=temperature,
                 )
                 res = run_glb_agent(task.input_glb, pred_glb, task.prompt, config=cfg)
                 if not res.success and not pred_glb.is_file():

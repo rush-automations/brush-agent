@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import brush_agent as ba
-from brush_agent.bench import bbox_iou, generate_builtin_suite, load_suite, run_benchmark, score_glb
+from brush_agent.bench import bbox_iou, generate_builtin_suite, generate_hard_suite, load_suite, run_benchmark, score_glb
 from brush_agent.cli import main as cli_main
 
 
@@ -127,3 +127,60 @@ def test_custom_suite_manifest_and_cli(tmp_path: Path, capsys: pytest.CaptureFix
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["suite"] == "mini-custom"
     assert out_json.is_file()
+
+
+def test_hard_suite_and_components_and_delete_box(tmp_path: Path):
+    hard = generate_hard_suite(tmp_path / "hard")
+    assert len(hard) == 6
+    for t in hard:
+        assert ba.is_valid_glb(t.input_glb)
+        assert ba.is_valid_glb(t.target_glb)
+
+    # Verify inspect_components + delete_box on the 3-pedestal scene
+    ped_task = next(t for t in hard if t.id == "blenderbench_move_recolor_delete")
+    comps = ba.inspect_components(ped_task.input_glb)
+    assert len(comps) == 3
+
+    b = ba.MeshBuilder.from_glb(ped_task.input_glb)
+    removed = b.delete_box(1.2, -0.4, 0.0, 2.0, 0.4, 1.0)
+    assert removed == 8
+    out = tmp_path / "two_peds.glb"
+    b.write_glb(out)
+    assert len(ba.inspect_components(out)) == 2
+
+
+def test_native_harness_with_mock_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    in_glb = tmp_path / "in.glb"
+    out_glb = tmp_path / "out.glb"
+    b = ba.MeshBuilder()
+    b.box(0, 0, 0, 1, 1, 1, ba.srgb(150, 150, 150))
+    b.write_glb(in_glb)
+
+    calls = {"n": 0}
+
+    def fake_chat(*_args, **_kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            code = (
+                "```python\n"
+                "import brush_agent as ba\n"
+                "b = ba.MeshBuilder()\n"
+                "b.box(0, 0, 0, 2, 1, 0.5, ba.srgb(190, 145, 95))\n"
+                "b.write_glb('output.glb')\n"
+                "```"
+            )
+            return {"choices": [{"message": {"content": code}}]}
+        return {"choices": [{"message": {"content": "DONE: Built the 2x1x0.5m plinth."}}]}
+
+    monkeypatch.setattr("brush_agent.native_harness._chat_completion", fake_chat)
+
+    res = ba.run_glb_agent(
+        in_glb,
+        out_glb,
+        "build a 2x1x0.5m plinth",
+        config=ba.HarnessConfig(provider="ollama", model="bonsai-2:27b", backend="native", reasoning_effort="none"),
+    )
+    assert res.success is True
+    assert res.output_glb == out_glb.resolve()
+    assert res.stats is not None and res.stats["size_m"] == [2.0, 1.0, 0.5]
+    assert calls["n"] == 2

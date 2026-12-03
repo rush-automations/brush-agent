@@ -25,9 +25,10 @@ from typing import Any, Callable, Literal
 from .glb import inspect_glb, is_valid_glb
 
 Provider = Literal["openrouter", "ollama"]
+Backend = Literal["opencode", "native"]
 
-DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-4"
-DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:14b"
+DEFAULT_OPENROUTER_MODEL = "google/gemini-4-neon"
+DEFAULT_OLLAMA_MODEL = "bonsai-2:27b"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
@@ -78,6 +79,10 @@ class HarnessConfig:
     extra_instructions: str | None = None
     python_executable: str | None = None
     reasoning_effort: str | None = None  # e.g. "none", "low", "medium", "high"
+    backend: Backend = "opencode"
+    vision: bool = False
+    max_turns: int = 5
+    temperature: float = 0.1
 
     @property
     def resolved_model(self) -> str:
@@ -216,8 +221,13 @@ def run_glb_agent(
     config: HarnessConfig | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> RunResult:
-    """Run the OpenCode GLB -> GLB coding agent and write the resulting GLB to ``output_glb``."""
+    """Run the GLB -> GLB coding agent (OpenCode or native loop) and write ``output_glb``."""
     cfg = config or HarnessConfig()
+    if cfg.backend == "native":
+        from .native_harness import run_native_glb_agent
+
+        return run_native_glb_agent(input_glb, output_glb, prompt, config=cfg, on_event=on_event)
+
     src = Path(input_glb).resolve()
     dst = Path(output_glb).resolve()
 

@@ -372,8 +372,8 @@ class MeshBuilder:
 
     def slats(
         self,
-        start: float,
-        end: float,
+        start: float | Sequence[float],
+        end: float | Sequence[float],
         at: float,
         z0: float,
         z1: float,
@@ -388,11 +388,14 @@ class MeshBuilder:
         seg: int = 8,
     ):
         """Vertical half-round wood slats (acoustic slat walls)."""
+        idx_axis = 0 if along == "x" else 1
+        s_val = float(start[idx_axis]) if isinstance(start, (tuple, list, np.ndarray)) else float(start)
+        e_val = float(end[idx_axis]) if isinstance(end, (tuple, list, np.ndarray)) else float(end)
         rnd = random.Random(seed)
-        n = int(abs(end - start) / pitch)
-        step = pitch if end > start else -pitch
+        n = int(abs(e_val - s_val) / pitch)
+        step = pitch if e_val > s_val else -pitch
         for k in range(n):
-            c = start + (k + 0.5) * step
+            c = s_val + (k + 0.5) * step
             pts = []
             for i in range(seg):
                 a = math.pi * i / (seg - 1)
@@ -447,6 +450,15 @@ class MeshBuilder:
         self._mats = [kept_mats] if len(kept_mats) else []
         self._n_verts = len(kept_verts)
         return n_dead
+
+    def delete_box(self, x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, pad: float = 0.01) -> int:
+        """Delete vertices inside the axis-aligned Z-up box [x0..x1, y0..y1, z0..z1] (expanded by ``pad``)."""
+        xa, xb = sorted((float(x0), float(x1)))
+        ya, yb = sorted((float(y0), float(y1)))
+        za, zb = sorted((float(z0), float(z1)))
+        return self.delete_where(
+            lambda x, y, z: (xa - pad <= x <= xb + pad) and (ya - pad <= y <= yb + pad) and (za - pad <= z <= zb + pad)
+        )
 
     @classmethod
     def from_glb(cls, path: str | Path, frame=None) -> "MeshBuilder":

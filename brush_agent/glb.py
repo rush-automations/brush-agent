@@ -409,6 +409,68 @@ def inspect_glb(path: str | Path) -> dict[str, Any]:
     }
 
 
+def inspect_components(path: str | Path, max_components: int = 20) -> list[dict[str, Any]]:
+    """Return connected mesh components (Z-up bounds, size, vertex count, median sRGB color).
+
+    Useful for scene-editing tasks (identifying floor, walls, furniture, clutter).
+    Returns an empty list if the mesh is a huge point-cloud-like soup (>25k faces).
+    """
+    mesh = read_glb(path, to_z_up=True)
+    n_v = len(mesh.vertices)
+    n_f = len(mesh.faces)
+    if n_v == 0 or n_f == 0 or n_f > 25_000:
+        return []
+
+    parent = list(range(n_v))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for tri in mesh.faces:
+        a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
+        union(a, b)
+        union(b, c)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(n_v):
+        groups.setdefault(find(i), []).append(i)
+
+    # Disconnected triangle-soup / point-cloud scans have hundreds of tiny fragments;
+    # return [] so callers treat them as a noisy scan rather than clean CAD components.
+    if len(groups) > 50 and (n_v / len(groups)) < 12.0:
+        return []
+
+    # Sort largest components first
+    ordered = sorted(groups.values(), key=len, reverse=True)
+    out: list[dict[str, Any]] = []
+    for idx, v_ids in enumerate(ordered[:max_components]):
+        pts = mesh.vertices[v_ids]
+        cols = mesh.colors[v_ids]
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+        med_rgb = linear_to_srgb_u8(np.median(cols, axis=0, keepdims=True))[0]
+        out.append(
+            {
+                "id": idx,
+                "vertices": len(v_ids),
+                "bounds_z_up": {
+                    "min": [round(float(v), 3) for v in lo],
+                    "max": [round(float(v), 3) for v in hi],
+                },
+                "size_m": [round(float(v), 3) for v in (hi - lo)],
+                "median_rgb_srgb": [int(v) for v in med_rgb],
+            }
+        )
+    return out
+
+
 def render_preview(glb_path: str | Path, out_path: str | Path, size: int = 320) -> str:
     """Render a fast 2x2 orthographic multi-view preview PNG (plan, front, side, iso) using pure NumPy + PIL."""
     from .scan import raster, save_png
