@@ -672,12 +672,262 @@ def generate_hard_suite(cache_dir: str | Path) -> list[BenchTask]:
     return tasks
 
 
+def generate_real_suite(cache_dir: str | Path) -> list[BenchTask]:
+    """Generate the 8-task ``brush-real`` suite: natural-language, underspecified, rotated & multi-step tasks."""
+    root = Path(cache_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    tasks: list[BenchTask] = []
+
+    seed = MeshBuilder()
+    seed.box(-0.1, -0.1, 0.0, 0.1, 0.1, 0.1, srgb(128, 128, 128))
+
+    # Real 1 (BlenderBench - implicit transform): Rotate a rectangular sofa 90 deg around its center and recolor navy
+    r1_in, r1_gt = root / "r01_rotate_sofa_in.glb", root / "r01_rotate_sofa_gt.glb"
+    b = MeshBuilder()
+    b.box(-2.5, -2.5, -0.05, 2.5, 2.5, 0.0, srgb(210, 202, 190))  # floor
+    # Sofa centered at (0.5, -0.5), 2.0m along X (-0.5..1.5), 0.9m along Y (-0.95..-0.05), height 0.8m
+    b.box(-0.5, -0.95, 0.0, 1.5, -0.05, 0.8, srgb(150, 145, 140))
+    b.write_glb(r1_in)
+    b_gt = MeshBuilder()
+    b_gt.box(-2.5, -2.5, -0.05, 2.5, 2.5, 0.0, srgb(210, 202, 190))
+    # Rotated 90 deg around its center (0.5, -0.5): now 0.9m along X (0.05..0.95), 2.0m along Y (-1.5..0.5), navy blue
+    b_gt.box(0.05, -1.5, 0.0, 0.95, 0.5, 0.8, srgb(45, 70, 120))
+    b_gt.write_glb(r1_gt)
+    tasks.append(
+        BenchTask(
+            id="real_rotate_and_recolor_sofa",
+            category="blenderbench",
+            prompt=(
+                "Keep the floor slab as-is. Rotate the rectangular grey sofa block 90 degrees in the XY plane "
+                "around its own center (so its long 2.0m axis runs along Y instead of X, keeping the same center and height) "
+                "and recolor it navy blue sRGB(45, 70, 120)."
+            ),
+            input_glb=r1_in,
+            target_glb=r1_gt,
+            tau=0.09,
+        )
+    )
+
+    # Real 2 (BlenderBench - implicit duplicate & array): Create a 3-column colonnade from 1 existing column
+    r2_in, r2_gt = root / "r02_colonnade_in.glb", root / "r02_colonnade_gt.glb"
+    b = MeshBuilder()
+    b.box(-3.5, -1.5, -0.05, 3.5, 1.5, 0.0, srgb(200, 195, 188))  # floor
+    b.cyl((-2.0, 0.0, 0.0), (-2.0, 0.0, 3.0), 0.22, srgb(230, 226, 218), seg=24)  # single column at x=-2
+    b.write_glb(r2_in)
+    b.cyl((0.0, 0.0, 0.0), (0.0, 0.0, 3.0), 0.22, srgb(230, 226, 218), seg=24)
+    b.cyl((2.0, 0.0, 0.0), (2.0, 0.0, 3.0), 0.22, srgb(230, 226, 218), seg=24)
+    b.write_glb(r2_gt)
+    tasks.append(
+        BenchTask(
+            id="real_duplicate_colonnade",
+            category="blenderbench",
+            prompt=(
+                "Keep the floor and existing white cylindrical column on the left. Duplicate that column twice "
+                "along the +X axis with 2.0m center-to-center spacing (so there are 3 identical columns in a row "
+                "centered across the floor)."
+            ),
+            input_glb=r2_in,
+            target_glb=r2_gt,
+            tau=0.10,
+        )
+    )
+
+    # Real 3 (3DCodeBench - geometric reasoning): 3-step staircase connecting z=0 to z=0.6m platform
+    r3_in, r3_gt = root / "r03_stairs_in.glb", root / "r03_stairs_gt.glb"
+    b = MeshBuilder()
+    b.box(-1.0, -2.0, -0.05, 1.0, 0.0, 0.0, srgb(195, 190, 182))  # lower floor y=-2..0, z=0
+    b.box(-1.0, 0.9, 0.0, 1.0, 2.5, 0.6, srgb(195, 190, 182))     # upper platform y=0.9..2.5, z=0..0.6
+    b.write_glb(r3_in)
+    step_c = srgb(165, 125, 85)
+    # 3 equal steps bridging y=0.0..0.9 (each 0.3m deep) rising from z=0 to z=0.6 (risers 0.2, 0.4, 0.6)
+    b.box(-1.0, 0.0, 0.0, 1.0, 0.3, 0.2, step_c)
+    b.box(-1.0, 0.3, 0.0, 1.0, 0.6, 0.4, step_c)
+    b.box(-1.0, 0.6, 0.0, 1.0, 0.9, 0.6, step_c)
+    b.write_glb(r3_gt)
+    tasks.append(
+        BenchTask(
+            id="real_connect_staircase",
+            category="3dcodebench",
+            prompt=(
+                "Keep the lower floor and upper platform. Build a solid 3-step wooden staircase sRGB(165, 125, 85) "
+                "spanning the full width of the gap between them (3 equal treads rising evenly from the lower floor "
+                "to the top of the upper platform)."
+            ),
+            input_glb=r3_in,
+            target_glb=r3_gt,
+            tau=0.08,
+        )
+    )
+
+    # Real 4 (3DCodeBench - architectural wall opening / mullions): Framed glowing window on back wall
+    r4_in, r4_gt = root / "r04_window_wall_in.glb", root / "r04_window_wall_gt.glb"
+    b = MeshBuilder()
+    b.box(-2.5, 0.0, 0.0, 2.5, 0.2, 3.0, srgb(225, 222, 216))  # plain wall 5m x 3m
+    b.write_glb(r4_in)
+    frame_c, glass_c = srgb(45, 48, 52), srgb(215, 235, 250)
+    # Centered 2.0m wide x 1.4m tall window (x=-1..1, z=0.9..2.3) mounted proud on front face y=-0.04..0.0
+    b.box(-1.0, -0.02, 0.9, 1.0, 0.0, 2.3, glass_c)          # glass pane
+    b.box(-1.06, -0.06, 0.84, 1.06, 0.0, 0.90, frame_c)      # bottom sill
+    b.box(-1.06, -0.06, 2.30, 1.06, 0.0, 2.36, frame_c)      # top header
+    b.box(-1.06, -0.06, 0.90, -1.00, 0.0, 2.30, frame_c)     # left jamb
+    b.box(1.00, -0.06, 0.90, 1.06, 0.0, 2.30, frame_c)       # right jamb
+    b.box(-0.025, -0.05, 0.90, 0.025, 0.0, 2.30, frame_c)    # vertical center mullion
+    b.box(-1.00, -0.05, 1.575, 1.00, 0.0, 1.625, frame_c)    # horizontal center mullion
+    b.write_glb(r4_gt)
+    tasks.append(
+        BenchTask(
+            id="real_framed_window_mullions",
+            category="3dcodebench",
+            prompt=(
+                "Keep the existing 5m x 3m back wall and mount a centered 2.0m wide by 1.4m tall framed 2x2 mullioned "
+                "window on its front (-Y) face, spanning z=0.9m to z=2.3m: bright sky-blue glass pane sRGB(215, 235, 250) "
+                "flush against the wall, surrounded by a 0.06m thick dark charcoal frame sRGB(45, 48, 52) protruding 0.06m "
+                "in front of the wall, plus one vertical and one horizontal 0.05m center mullion."
+            ),
+            input_glb=r4_in,
+            target_glb=r4_gt,
+            tau=0.08,
+        )
+    )
+
+    # Real 5 (3DCodeBench - tiered cylindrical planter): 3 concentric stacked cylindrical tiers
+    r5_in, r5_gt = root / "r05_planter_in.glb", root / "r05_planter_gt.glb"
+    seed.write_glb(r5_in)
+    b = MeshBuilder()
+    b.cyl((0, 0, 0.0), (0, 0, 0.4), 1.0, srgb(185, 178, 168), seg=32)
+    b.cyl((0, 0, 0.4), (0, 0, 0.8), 0.7, srgb(165, 158, 148), seg=32)
+    b.cyl((0, 0, 0.8), (0, 0, 1.2), 0.4, srgb(145, 138, 128), seg=32)
+    b.disc((0, 0, 1.205), (0, 0, 1), 0.36, srgb(75, 130, 65), seg=32)
+    b.write_glb(r5_gt)
+    tasks.append(
+        BenchTask(
+            id="real_tiered_cylindrical_planter",
+            category="3dcodebench",
+            prompt=(
+                "Replace the placeholder cube with a 3-tier concentric cylindrical stone planter centered at (0, 0) "
+                "resting on z=0: bottom tier radius 1.0m (z=0..0.4, sRGB(185, 178, 168)), middle tier radius 0.7m "
+                "(z=0.4..0.8, sRGB(165, 158, 148)), top tier radius 0.4m (z=0.8..1.2, sRGB(145, 138, 128)), "
+                "topped with a green foliage disc of radius 0.36m in sRGB(75, 130, 65)."
+            ),
+            input_glb=r5_in,
+            target_glb=r5_gt,
+            tau=0.06,
+        )
+    )
+
+    # Real 6 (BlenderBench - selective scale + ground): Shrink tall monolith by 50% in Z and place a sphere/cylinder topper
+    r6_in, r6_gt = root / "r06_scale_and_top_in.glb", root / "r06_scale_and_top_gt.glb"
+    b = MeshBuilder()
+    b.box(-2.0, -2.0, -0.05, 2.0, 2.0, 0.0, srgb(210, 205, 198))  # floor
+    b.box(-0.4, -0.4, 0.0, 0.4, 0.4, 2.4, srgb(120, 125, 130))    # 2.4m tall plinth
+    b.write_glb(r6_in)
+    b_gt = MeshBuilder()
+    b_gt.box(-2.0, -2.0, -0.05, 2.0, 2.0, 0.0, srgb(210, 205, 198))
+    b_gt.box(-0.4, -0.4, 0.0, 0.4, 0.4, 1.2, srgb(120, 125, 130))  # scaled to 50% height (1.2m)
+    b_gt.cyl((0.0, 0.0, 1.2), (0.0, 0.0, 1.6), 0.25, srgb(215, 175, 65), seg=24)  # gold cylinder topper
+    b_gt.write_glb(r6_gt)
+    tasks.append(
+        BenchTask(
+            id="real_halve_plinth_and_add_topper",
+            category="blenderbench",
+            prompt=(
+                "Keep the floor. Cut the height of the central grey rectangular plinth in half (so it stays resting "
+                "on the floor with the same footprint, now half as tall), and place a vertical gold cylinder "
+                "sRGB(215, 175, 65) of radius 0.25m and height 0.4m centered directly on top of it."
+            ),
+            input_glb=r6_in,
+            target_glb=r6_gt,
+            tau=0.09,
+        )
+    )
+
+    # Real 7 (MeshCoder - partial walls noisy scan): Rotated noisy scan with ONLY 2 walls (open corner room!)
+    r7_in, r7_gt = root / "r07_open_corner_scan_in.glb", root / "r07_open_corner_scan_gt.glb"
+    rng = np.random.default_rng(77)
+    W, D, H, floor_z, theta_deg = 6.0, 5.0, 2.9, -0.8, 37.0
+    frame = RoomFrame((-1.5, 2.5), theta_deg, floor_z)
+    b_gt = MeshBuilder()
+    b_gt.box(0, 0, -0.05, W, D, 0.0, srgb(190, 180, 165))
+    b_gt.box(0, 0, H, W, D, H + 0.05, srgb(235, 235, 232))
+    b_gt.box(0, D, 0, W, D + 0.1, H, srgb(160, 165, 160))  # only y1 wall
+    b_gt.box(-0.1, 0, 0, 0, D, H, srgb(160, 165, 160))     # only x0 wall
+    b_gt.write_glb(r7_gt, frame=frame)
+
+    gt_mesh = read_glb(r7_gt, to_z_up=True)
+    pts, cols = sample_surface(gt_mesh, n_samples=15000, seed=11)
+    noisy_pts = pts + rng.normal(0.0, 0.02, pts.shape)
+    floaters = rng.uniform(-14, 14, (300, 3))
+    all_pts = np.vstack([noisy_pts, floaters])
+    all_cols = np.vstack([cols, np.full((300, 3), 0.5)])
+    n3 = (len(all_pts) // 3) * 3
+    tris = np.arange(n3, dtype=np.int32).reshape(-1, 3)
+    write_glb(r7_in, all_pts[:n3], tris, all_cols[:n3], from_z_up=True, colors_linear=True)
+    tasks.append(
+        BenchTask(
+            id="real_open_corner_room_scan",
+            category="meshcoder",
+            prompt=(
+                "Clean up this noisy, 37-degree rotated partial room scan (only two walls were captured) "
+                "into clean aligned architectural surfaces preserving only the walls present in the scan and removing floaters."
+            ),
+            input_glb=r7_in,
+            target_glb=r7_gt,
+            tau=0.20,
+        )
+    )
+
+    # Real 8 (MeshCoder + Augment): Clean up a noisy rotated empty room scan AND place a wooden coffee table in its center!
+    r8_in, r8_gt = root / "r08_scan_plus_table_in.glb", root / "r08_scan_plus_table_gt.glb"
+    rng8 = np.random.default_rng(88)
+    W8, D8, H8, fz8, th8 = 6.0, 4.5, 2.8, -1.0, 18.0
+    frame8 = RoomFrame((1.0, -1.0), th8, fz8)
+    b_scan = MeshBuilder()
+    b_scan.box(0, 0, -0.05, W8, D8, 0.0, srgb(190, 182, 170))
+    b_scan.box(0, 0, H8, W8, D8, H8 + 0.05, srgb(235, 235, 232))
+    b_scan.box(0, -0.1, 0, W8, 0, H8, srgb(205, 202, 196))
+    b_scan.box(0, D8, 0, W8, D8 + 0.1, H8, srgb(205, 202, 196))
+    b_scan.box(-0.1, 0, 0, 0, D8, H8, srgb(205, 202, 196))
+    b_scan.box(W8, 0, 0, W8 + 0.1, D8, H8, srgb(205, 202, 196))
+    # Build noisy input from empty room
+    scan_tmp = root / "_r8_empty.glb"
+    b_scan.write_glb(scan_tmp, frame=frame8)
+    em = read_glb(scan_tmp, to_z_up=True)
+    pts8, cols8 = sample_surface(em, n_samples=15000, seed=13)
+    all_pts8 = np.vstack([pts8 + rng8.normal(0.0, 0.02, pts8.shape), rng8.uniform(-12, 12, (250, 3))])
+    all_cols8 = np.vstack([cols8, np.full((250, 3), 0.5)])
+    n8 = (len(all_pts8) // 3) * 3
+    write_glb(r8_in, all_pts8[:n8], np.arange(n8, dtype=np.int32).reshape(-1, 3), all_cols8[:n8], from_z_up=True, colors_linear=True)
+    scan_tmp.unlink(missing_ok=True)
+    # Target: clean room + centered 1.4m x 0.8m x 0.45m dark walnut coffee table aligned to the room!
+    b_scan.box(W8 / 2 - 0.7, D8 / 2 - 0.4, 0.40, W8 / 2 + 0.7, D8 / 2 + 0.4, 0.45, srgb(110, 72, 42))
+    b_scan.box(W8 / 2 - 0.5, D8 / 2 - 0.25, 0.0, W8 / 2 + 0.5, D8 / 2 + 0.25, 0.40, srgb(55, 45, 38))
+    b_scan.write_glb(r8_gt, frame=frame8)
+    tasks.append(
+        BenchTask(
+            id="real_clean_scan_and_add_table",
+            category="meshcoder+augment",
+            prompt=(
+                "Clean up this noisy rotated empty room scan into a clean aligned room, AND place a dark walnut "
+                "coffee table (1.4m x 0.8m top at height 0.40..0.45m in sRGB(110, 72, 42), base 1.0m x 0.5m from "
+                "z=0..0.40m in sRGB(55, 45, 38)) centered in the room and aligned with the room's walls."
+            ),
+            input_glb=r8_in,
+            target_glb=r8_gt,
+            tau=0.20,
+        )
+    )
+
+    return tasks
+
+
 def load_suite(suite: str | Path, cache_dir: str | Path) -> tuple[str, list[BenchTask]]:
-    """Load a built-in suite ('brush-core', 'brush-hard') or a custom ``suite.json`` manifest."""
+    """Load a built-in suite ('brush-core', 'brush-hard', 'brush-real') or a custom ``suite.json`` manifest."""
     if str(suite) == "brush-core":
         return "brush-core", generate_builtin_suite(cache_dir)
     if str(suite) == "brush-hard":
         return "brush-hard", generate_hard_suite(cache_dir)
+    if str(suite) == "brush-real":
+        return "brush-real", generate_real_suite(cache_dir)
 
     manifest_path = Path(suite).resolve()
     if manifest_path.is_dir():

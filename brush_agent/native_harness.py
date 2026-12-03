@@ -43,6 +43,8 @@ NATIVE_SYSTEM_PROMPT = """You are a precise 3D geometry coding agent. You read `
 - `b = ba.MeshBuilder()` — start an **empty** mesh (USE THIS when replacing, resizing, or duplicating the input object so the old input geometry is NOT left behind!).
 - `b = ba.MeshBuilder.from_glb("input.glb")` — load existing `input.glb` in Z-up meters (USE THIS ONLY when asked to **keep** existing geometry like a floor/wall while removing clutter or adding furniture).
 - `b.delete_box(x0, y0, z0, x1, y1, z1, pad=0.01)` — delete only vertices inside a specific Z-up bounding box (use exact `bounds_z_up` from `components` so you never clip walls/floors!).
+- `b.transform_box(x0, y0, z0, x1, y1, z1, translate=(dx,dy,dz), rotate_z_deg=0, scale_xyz=(sx,sy,sz), color=None)` — move, rotate around XY center, scale around bottom-center, and/or recolor an existing sub-object in place!
+- `b.duplicate_box(x0, y0, z0, x1, y1, z1, translate=(dx,dy,dz), rotate_z_deg=0, scale_xyz=(1,1,1), color=None)` — duplicate an existing sub-object with offset/rotation/color.
 - `b.delete_where(lambda x, y, z: ...)` — delete vertices matching a Z-up predicate.
 - `b.box(x0, y0, z0, x1, y1, z1, ba.srgb(r, g, b))` — axis-aligned box from two corners `(x0, y0, z0)` to `(x1, y1, z1)`.
 - `b.obox(center, ax, ay, az, hx, hy, hz, color)` — oriented box.
@@ -55,7 +57,8 @@ NATIVE_SYSTEM_PROMPT = """You are a precise 3D geometry coding agent. You read `
 - `b.slats(start, end, at, z0, z1, along="x", facing=-1, pitch=0.08, radius=0.025, color=...)` — vertical half-round wood slats (`start`, `end`, `at`, `z0`, `z1` are **floats**, e.g. `b.slats(-1.4, 1.4, 0.0, 0.0, 2.4, along="x", facing=-1, pitch=0.08, radius=0.025, color=ba.srgb(184, 120, 60))`).
 - `b.add_build123d(part, color, offset=(x, y, z), scale_factor=1.0)` — tessellate a `build123d` B-rep shape if installed.
 - `b.write_glb("output.glb")` — export final GLB.
-- `ba.fastpass.run_glb("input.glb", "output.glb", report_path="scene.json")` — deterministic room reconstruction **ONLY** when `noisy_scan_hint` is present in the input JSON (noisy multi-thousand-vertex room scan with floaters). When `noisy_scan_hint` IS present and the user asks to clean up a room scan, call `ba.fastpass.run_glb("input.glb", "output.glb")` directly and do NOT keep the noisy points from `from_glb("input.glb")`. **NEVER** call `fastpass` on clean single-object edits.
+- `ba.fastpass.run_glb("input.glb", "output.glb", report_path="scene.json")` — deterministic room reconstruction **ONLY** when `noisy_scan_hint` is present in the input JSON (noisy multi-thousand-vertex room scan with floaters).
+- `scene, b = ba.fastpass.build_room_builder("input.glb")` — use this when `noisy_scan_hint` is present AND the user ALSO wants to add/modify furniture aligned to the room! `scene.extent` gives `(x0, x1, y0, y1)` in room coordinates (`z=0` is the floor, center is `cx=(x0+x1)/2, cy=(y0+y1)/2`). Add new pieces to `b` in room coordinates, then call `b.write_glb("output.glb", frame=scene.room_frame)`. **NEVER** call `fastpass` on clean single-object edits.
 
 ## How to respond
 - Output a single complete, self-contained ```python``` code block that writes `./output.glb`.

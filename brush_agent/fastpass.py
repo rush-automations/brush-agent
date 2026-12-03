@@ -642,6 +642,27 @@ def run(cfg: FastPassConfig | None = None, obj_name: str = "BrushMesh", backup: 
     return scene
 
 
+def build_room_builder(
+    input_glb: str | os.PathLike[str],
+    cfg: FastPassConfig | None = None,
+):
+    """Analyze a noisy scan GLB and return ``(scene, builder)`` in ``scene.room_frame`` coordinates.
+
+    Ideal for combined scan-cleanup + augmentation tasks: add new geometry to ``builder`` in
+    room coordinates (``x0..x1``, ``y0..y1``, ``z=0`` is the floor), then export with
+    ``builder.write_glb("output.glb", frame=scene.room_frame)``.
+    """
+    from .builder import MeshBuilder
+    from .glb import load_glb_points
+
+    cfg = cfg or FastPassConfig(use_photos=False)
+    xyz, rgb = load_glb_points(input_glb, to_z_up=True)
+    scene = analyze(xyz, rgb, None, cfg)
+    b = MeshBuilder()
+    build(scene, b, None, cfg)
+    return scene, b
+
+
 def run_glb(
     input_glb: str | os.PathLike[str],
     output_glb: str | os.PathLike[str] | None = None,

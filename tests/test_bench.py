@@ -7,7 +7,15 @@ import numpy as np
 import pytest
 
 import brush_agent as ba
-from brush_agent.bench import bbox_iou, generate_builtin_suite, generate_hard_suite, load_suite, run_benchmark, score_glb
+from brush_agent.bench import (
+    bbox_iou,
+    generate_builtin_suite,
+    generate_hard_suite,
+    generate_real_suite,
+    load_suite,
+    run_benchmark,
+    score_glb,
+)
 from brush_agent.cli import main as cli_main
 
 
@@ -184,3 +192,41 @@ def test_native_harness_with_mock_llm(tmp_path: Path, monkeypatch: pytest.Monkey
     assert res.output_glb == out_glb.resolve()
     assert res.stats is not None and res.stats["size_m"] == [2.0, 1.0, 0.5]
     assert calls["n"] == 2
+
+
+def test_real_suite_transform_duplicate_and_build_room_builder(tmp_path: Path):
+    real = generate_real_suite(tmp_path / "real")
+    assert len(real) == 8
+    for t in real:
+        assert ba.is_valid_glb(t.input_glb)
+        assert ba.is_valid_glb(t.target_glb)
+
+    # Test transform_box (90 deg rotation around sofa center + recolor)
+    sofa_task = next(t for t in real if t.id == "real_rotate_and_recolor_sofa")
+    b = ba.MeshBuilder.from_glb(sofa_task.input_glb)
+    moved = b.transform_box(-0.5, -0.95, 0.0, 1.5, -0.05, 0.8, rotate_z_deg=90.0, color=ba.srgb(45, 70, 120))
+    assert moved == 8
+    out_sofa = tmp_path / "sofa_rot.glb"
+    b.write_glb(out_sofa)
+    assert score_glb(out_sofa, sofa_task.target_glb, tau=sofa_task.tau).score > 95.0
+
+    # Test duplicate_box (colonnade)
+    col_task = next(t for t in real if t.id == "real_duplicate_colonnade")
+    b2 = ba.MeshBuilder.from_glb(col_task.input_glb)
+    added1 = b2.duplicate_box(-2.3, -0.3, 0.0, -1.7, 0.3, 3.0, translate=(2.0, 0.0, 0.0))
+    added2 = b2.duplicate_box(-2.3, -0.3, 0.0, -1.7, 0.3, 3.0, translate=(4.0, 0.0, 0.0))
+    assert added1 > 0 and added2 > 0
+    out_col = tmp_path / "col.glb"
+    b2.write_glb(out_col)
+    assert score_glb(out_col, col_task.target_glb, tau=col_task.tau).score > 95.0
+
+    # Test fastpass.build_room_builder (clean rotated scan + add centered table)
+    aug_task = next(t for t in real if t.id == "real_clean_scan_and_add_table")
+    scene, b3 = ba.fastpass.build_room_builder(aug_task.input_glb)
+    x0, x1, y0, y1 = scene.extent
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    b3.box(cx - 0.7, cy - 0.4, 0.40, cx + 0.7, cy + 0.4, 0.45, ba.srgb(110, 72, 42))
+    b3.box(cx - 0.5, cy - 0.25, 0.0, cx + 0.5, cy + 0.25, 0.40, ba.srgb(55, 45, 38))
+    out_aug = tmp_path / "aug.glb"
+    b3.write_glb(out_aug, frame=scene.room_frame)
+    assert score_glb(out_aug, aug_task.target_glb, tau=aug_task.tau).score > 85.0

@@ -460,6 +460,109 @@ class MeshBuilder:
             lambda x, y, z: (xa - pad <= x <= xb + pad) and (ya - pad <= y <= yb + pad) and (za - pad <= z <= zb + pad)
         )
 
+    def transform_box(
+        self,
+        x0: float,
+        y0: float,
+        z0: float,
+        x1: float,
+        y1: float,
+        z1: float,
+        *,
+        translate: Sequence[float] = (0.0, 0.0, 0.0),
+        rotate_z_deg: float = 0.0,
+        scale_xyz: Sequence[float] = (1.0, 1.0, 1.0),
+        color: Color | None = None,
+        pad: float = 0.01,
+    ) -> int:
+        """Transform (scale around bottom-center, rotate around XY center, translate) and optionally recolor vertices in box."""
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        xa, xb = sorted((float(x0), float(x1)))
+        ya, yb = sorted((float(y0), float(y1)))
+        za, zb = sorted((float(z0), float(z1)))
+        mask = (
+            (verts[:, 0] >= xa - pad)
+            & (verts[:, 0] <= xb + pad)
+            & (verts[:, 1] >= ya - pad)
+            & (verts[:, 1] <= yb + pad)
+            & (verts[:, 2] >= za - pad)
+            & (verts[:, 2] <= zb + pad)
+        )
+        n_sel = int(mask.sum())
+        if n_sel == 0:
+            return 0
+        sel = verts[mask].copy()
+        pivot = np.array([0.5 * (xa + xb), 0.5 * (ya + yb), za], dtype=np.float64)
+        rel = sel - pivot
+        rel *= np.asarray(scale_xyz, dtype=np.float64).reshape(1, 3)
+        if abs(rotate_z_deg) > 1e-9:
+            a = math.radians(rotate_z_deg)
+            ca, sa = math.cos(a), math.sin(a)
+            rot = np.array([[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+            rel = rel @ rot.T
+        verts[mask] = pivot + rel + np.asarray(translate, dtype=np.float64).reshape(1, 3)
+        if color is not None:
+            cols[mask] = np.asarray(color[:3], dtype=np.float64)
+        self._verts = [verts]
+        self._faces = [faces]
+        self._colors = [cols]
+        self._mats = [mats]
+        return n_sel
+
+    def duplicate_box(
+        self,
+        x0: float,
+        y0: float,
+        z0: float,
+        x1: float,
+        y1: float,
+        z1: float,
+        *,
+        translate: Sequence[float] = (0.0, 0.0, 0.0),
+        rotate_z_deg: float = 0.0,
+        scale_xyz: Sequence[float] = (1.0, 1.0, 1.0),
+        color: Color | None = None,
+        pad: float = 0.01,
+    ) -> int:
+        """Duplicate geometry inside the given Z-up box, applying optional scale/rotation/translation/color."""
+        verts, faces, cols, _ = self._compact()
+        if len(verts) == 0 or len(faces) == 0:
+            return 0
+        xa, xb = sorted((float(x0), float(x1)))
+        ya, yb = sorted((float(y0), float(y1)))
+        za, zb = sorted((float(z0), float(z1)))
+        mask = (
+            (verts[:, 0] >= xa - pad)
+            & (verts[:, 0] <= xb + pad)
+            & (verts[:, 1] >= ya - pad)
+            & (verts[:, 1] <= yb + pad)
+            & (verts[:, 2] >= za - pad)
+            & (verts[:, 2] <= zb + pad)
+        )
+        face_mask = mask[faces].all(axis=1)
+        if not face_mask.any():
+            return 0
+        sel_faces = faces[face_mask]
+        used_idx, inv = np.unique(sel_faces.ravel(), return_inverse=True)
+        new_verts = verts[used_idx].copy()
+        new_cols = cols[used_idx].copy()
+        new_faces = inv.reshape(-1, 3).astype(np.int32)
+
+        pivot = np.array([0.5 * (xa + xb), 0.5 * (ya + yb), za], dtype=np.float64)
+        rel = new_verts - pivot
+        rel *= np.asarray(scale_xyz, dtype=np.float64).reshape(1, 3)
+        if abs(rotate_z_deg) > 1e-9:
+            a = math.radians(rotate_z_deg)
+            ca, sa = math.cos(a), math.sin(a)
+            rot = np.array([[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+            rel = rel @ rot.T
+        new_verts = pivot + rel + np.asarray(translate, dtype=np.float64).reshape(1, 3)
+        if color is not None:
+            new_cols[:] = np.asarray(color[:3], dtype=np.float64)
+        return self._add_chunk(new_verts, new_faces, new_cols)
+
     @classmethod
     def from_glb(cls, path: str | Path, frame=None) -> "MeshBuilder":
         """Load a binary GLB file into a builder (transformed into ``frame`` if given)."""
