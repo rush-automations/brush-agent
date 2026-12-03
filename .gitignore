@@ -38,6 +38,8 @@ wheels/
 .mypy_cache/
 
 # Local agent / editor state
+node_modules/
+studio/dist/
 .claude/settings.local.json
 .vscode/
 .idea/

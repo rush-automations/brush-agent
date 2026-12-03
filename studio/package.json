@@ -1,0 +1,21 @@
+{
+  "name": "brush-agent-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Mini Brush Studio demo powered by brush-3d (brush-wasm + @brush/web-editor) and brush-agent.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/three": "^0.186.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.2"
+  }
+}

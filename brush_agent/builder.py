@@ -315,6 +315,298 @@ class MeshBuilder:
         verts = np.asarray(list(corners), dtype=np.float64).reshape(-1, 3)
         return self._add_chunk(verts, [tuple(range(len(verts)))], color, mat)
 
+    def sphere(
+        self,
+        center,
+        r: float,
+        color: Color,
+        mat: str = "matte",
+        seg: int = 24,
+        rings: int = 16,
+        scale_xyz: Sequence[float] = (1.0, 1.0, 1.0),
+    ):
+        """Smooth UV sphere / ellipsoid (globes, cushions, domes, knobs, foliage)."""
+        c = np.asarray(center, dtype=np.float64)
+        sc = np.asarray(scale_xyz, dtype=np.float64) * float(r)
+        verts: list[tuple[float, float, float]] = [(float(c[0]), float(c[1]), float(c[2] - sc[2]))]
+        for j in range(1, rings):
+            phi = -math.pi / 2 + math.pi * j / rings
+            cp, sp = math.cos(phi), math.sin(phi)
+            for i in range(seg):
+                th = 2.0 * math.pi * i / seg
+                verts.append((float(c[0] + sc[0] * cp * math.cos(th)), float(c[1] + sc[1] * cp * math.sin(th)), float(c[2] + sc[2] * sp)))
+        top_idx = len(verts)
+        verts.append((float(c[0]), float(c[1]), float(c[2] + sc[2])))
+
+        faces: list[tuple[int, ...]] = []
+        # bottom cap
+        for i in range(seg):
+            faces.append((0, 1 + (i + 1) % seg, 1 + i))
+        # middle bands
+        for j in range(rings - 2):
+            r0 = 1 + j * seg
+            r1 = 1 + (j + 1) * seg
+            for i in range(seg):
+                ni = (i + 1) % seg
+                faces.append((r0 + i, r0 + ni, r1 + ni, r1 + i))
+        # top cap
+        last_ring = 1 + (rings - 2) * seg
+        for i in range(seg):
+            faces.append((last_ring + i, last_ring + (i + 1) % seg, top_idx))
+        return self._add_chunk(np.asarray(verts, dtype=np.float64), faces, color, mat)
+
+    def capsule(self, a, b, r: float, color: Color, mat: str = "matte", seg: int = 20, rings: int = 6):
+        """Cylinder from ``a`` to ``b`` with smooth hemispherical endcaps (rails, limbs, armrests)."""
+        pa = np.asarray(a, dtype=np.float64)
+        pb = np.asarray(b, dtype=np.float64)
+        d = pb - pa
+        if float(np.linalg.norm(d)) < 1e-9:
+            return self.sphere(pa, r, color, mat=mat, seg=seg, rings=rings * 2)
+        ax = _unit(d)
+        t = _orthogonal(ax)
+        s = np.cross(ax, t)
+        rad = float(r)
+
+        ring_pts: list[np.ndarray] = []
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        unit_circ = np.outer(np.cos(angles), t) + np.outer(np.sin(angles), s)
+
+        # Bottom hemisphere (from south pole toward equator at pa)
+        south = pa - ax * rad
+        for j in range(1, rings + 1):
+            phi = -math.pi / 2 + (math.pi / 2) * j / rings
+            ring_pts.append(pa + ax * (rad * math.sin(phi)) + unit_circ * (rad * math.cos(phi)))
+        # Top hemisphere (from equator at pb toward north pole)
+        for j in range(0, rings):
+            phi = (math.pi / 2) * j / rings
+            ring_pts.append(pb + ax * (rad * math.sin(phi)) + unit_circ * (rad * math.cos(phi)))
+        north = pb + ax * rad
+
+        verts = np.vstack([south[None, :], *ring_pts, north[None, :]])
+        n_rings = len(ring_pts)
+        top_idx = len(verts) - 1
+        faces: list[tuple[int, ...]] = []
+        for i in range(seg):
+            faces.append((0, 1 + (i + 1) % seg, 1 + i))
+        for j in range(n_rings - 1):
+            r0 = 1 + j * seg
+            r1 = 1 + (j + 1) * seg
+            for i in range(seg):
+                ni = (i + 1) % seg
+                faces.append((r0 + i, r0 + ni, r1 + ni, r1 + i))
+        last_r = 1 + (n_rings - 1) * seg
+        for i in range(seg):
+            faces.append((last_r + i, last_r + (i + 1) % seg, top_idx))
+        return self._add_chunk(verts, faces, color, mat)
+
+    def rounded_box(
+        self,
+        x0: float,
+        y0: float,
+        z0: float,
+        x1: float,
+        y1: float,
+        z1: float,
+        r: float = 0.03,
+        color: Color = (0.7, 0.7, 0.7),
+        mat: str = "matte",
+        seg: int = 4,
+    ):
+        """Smooth beveled/rounded box (cushions, tabletops, armrests, appliances, modern furniture)."""
+        xa, xb = sorted((float(x0), float(x1)))
+        ya, yb = sorted((float(y0), float(y1)))
+        za, zb = sorted((float(z0), float(z1)))
+        hx, hy, hz = 0.5 * (xb - xa), 0.5 * (yb - ya), 0.5 * (zb - za)
+        rad = min(float(r), hx * 0.48, hy * 0.48, hz * 0.48)
+        if rad <= 1e-5:
+            return self.box(xa, ya, za, xb, yb, zb, color, mat)
+        cx, cy, cz = 0.5 * (xa + xb), 0.5 * (ya + yb), 0.5 * (za + zb)
+        ix, iy, iz = hx - rad, hy - rad, hz - rad
+
+        # Build a subdivided cube and project each vertex onto the rounded-box surface
+        n = max(2, int(seg)) * 2 + 1
+        u = np.linspace(-1.0, 1.0, n)
+
+        def _project(pts: np.ndarray) -> np.ndarray:
+            # Map unit cube point -> inner core + normalized offset * rad
+            core = np.column_stack([pts[:, 0] * hx, pts[:, 1] * hy, pts[:, 2] * hz])
+            clamped = np.column_stack([
+                np.clip(core[:, 0], -ix, ix),
+                np.clip(core[:, 1], -iy, iy),
+                np.clip(core[:, 2], -iz, iz),
+            ])
+            diff = core - clamped
+            nrm = np.linalg.norm(diff, axis=1, keepdims=True)
+            safe = np.where(nrm > 1e-9, diff / np.maximum(nrm, 1e-9), 0.0)
+            return clamped + safe * rad + np.array([cx, cy, cz])
+
+        # 6 faces of the cube
+        face_specs = [
+            (lambda a, b: np.column_stack([a, b, np.ones_like(a)])),     # +Z
+            (lambda a, b: np.column_stack([b, a, -np.ones_like(a)])),    # -Z
+            (lambda a, b: np.column_stack([np.ones_like(a), a, b])),     # +X
+            (lambda a, b: np.column_stack([-np.ones_like(a), b, a])),    # -X
+            (lambda a, b: np.column_stack([b, np.ones_like(a), a])),     # +Y
+            (lambda a, b: np.column_stack([a, -np.ones_like(a), b])),    # -Y
+        ]
+        aa, bb = np.meshgrid(u, u, indexing="ij")
+        af, bf = aa.ravel(), bb.ravel()
+        total = 0
+        grid_faces = [(i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1, i * n + j + 1) for i in range(n - 1) for j in range(n - 1)]
+        for fn in face_specs:
+            pts = _project(fn(af, bf))
+            total += self._add_chunk(pts, grid_faces, color, mat)
+        return total
+
+    def lathe(
+        self,
+        profile_rz: Sequence[tuple[float, float]],
+        center=(0.0, 0.0, 0.0),
+        color: Color = (0.75, 0.75, 0.75),
+        mat: str = "matte",
+        seg: int = 32,
+        cap_bottom: bool = True,
+        cap_top: bool = True,
+    ):
+        """Surface of revolution around +Z from a list of ``(radius, z)`` pairs (vases, shades, bowls, legs)."""
+        if len(profile_rz) < 2:
+            return 0
+        c = np.asarray(center, dtype=np.float64)
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        ca, sa = np.cos(angles), np.sin(angles)
+        rings = []
+        for rad, z in profile_rz:
+            r_val = max(0.0, float(rad))
+            pts = np.column_stack([c[0] + r_val * ca, c[1] + r_val * sa, np.full(seg, c[2] + float(z))])
+            rings.append(pts)
+        verts = np.vstack(rings)
+        m = len(rings)
+        faces: list[tuple[int, ...]] = []
+        for j in range(m - 1):
+            r0, r1 = j * seg, (j + 1) * seg
+            for i in range(seg):
+                ni = (i + 1) % seg
+                faces.append((r0 + i, r0 + ni, r1 + ni, r1 + i))
+        if cap_bottom and profile_rz[0][0] > 1e-5:
+            faces.append(tuple(range(seg - 1, -1, -1)))
+        if cap_top and profile_rz[-1][0] > 1e-5:
+            base = (m - 1) * seg
+            faces.append(tuple(range(base, base + seg)))
+        return self._add_chunk(verts, faces, color, mat)
+
+    def tube(
+        self,
+        points: Sequence[Sequence[float]],
+        radius: float | Sequence[float],
+        color: Color = (0.5, 0.5, 0.5),
+        mat: str = "matte",
+        seg: int = 16,
+        closed: bool = False,
+        caps: bool = True,
+    ):
+        """Smooth swept circular tube along a 3D polyline/curve (bent chair frames, lamp necks, handles, pipes)."""
+        pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        n = len(pts)
+        if n < 2:
+            return 0
+        radii = np.full(n, float(radius)) if isinstance(radius, (int, float)) else np.asarray(radius, dtype=np.float64)
+        if len(radii) != n:
+            radii = np.resize(radii, n)
+
+        # Compute tangents
+        tangents = np.empty_like(pts)
+        for i in range(n):
+            if i == 0:
+                t = pts[1] - pts[0] if not closed else pts[1] - pts[-1]
+            elif i == n - 1:
+                t = pts[-1] - pts[-2] if not closed else pts[0] - pts[-2]
+            else:
+                t = pts[i + 1] - pts[i - 1]
+            tangents[i] = _unit(t) if float(np.linalg.norm(t)) > 1e-9 else np.array([0.0, 0.0, 1.0])
+
+        # Parallel transport frame (Bishop frame) for twist-free smooth tubes
+        normals = np.empty_like(pts)
+        normals[0] = _orthogonal(tangents[0])
+        for i in range(1, n):
+            prev_t, cur_t = tangents[i - 1], tangents[i]
+            v = normals[i - 1] - np.dot(normals[i - 1], cur_t) * cur_t
+            normals[i] = _unit(v) if float(np.linalg.norm(v)) > 1e-6 else _orthogonal(cur_t)
+
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        ca, sa = np.cos(angles), np.sin(angles)
+        rings = []
+        for i in range(n):
+            n_vec = normals[i]
+            b_vec = np.cross(tangents[i], n_vec)
+            ring = pts[i] + (np.outer(ca, n_vec) + np.outer(sa, b_vec)) * float(radii[i])
+            rings.append(ring)
+
+        verts = np.vstack(rings)
+        faces: list[tuple[int, ...]] = []
+        limit = n if closed else n - 1
+        for j in range(limit):
+            r0 = j * seg
+            r1 = ((j + 1) % n) * seg
+            for i in range(seg):
+                ni = (i + 1) % seg
+                faces.append((r0 + i, r0 + ni, r1 + ni, r1 + i))
+        if caps and not closed:
+            faces.append(tuple(range(seg - 1, -1, -1)))
+            base = (n - 1) * seg
+            faces.append(tuple(range(base, base + seg)))
+        return self._add_chunk(verts, faces, color, mat)
+
+    def loft(
+        self,
+        sections: Sequence[Sequence[Sequence[float]]],
+        color: Color = (0.7, 0.7, 0.7),
+        mat: str = "matte",
+        closed: bool = False,
+        caps: bool = True,
+    ):
+        """Smooth lofted surface connecting ordered 3D cross-section rings of equal point count."""
+        if len(sections) < 2:
+            return 0
+        rings = [np.asarray(sec, dtype=np.float64).reshape(-1, 3) for sec in sections]
+        seg = len(rings[0])
+        if seg < 3 or any(len(r) != seg for r in rings):
+            raise ValueError("All loft sections must have the same number of points (>= 3)")
+        verts = np.vstack(rings)
+        m = len(rings)
+        faces: list[tuple[int, ...]] = []
+        limit = m if closed else m - 1
+        for j in range(limit):
+            r0 = j * seg
+            r1 = ((j + 1) % m) * seg
+            for i in range(seg):
+                ni = (i + 1) % seg
+                faces.append((r0 + i, r0 + ni, r1 + ni, r1 + i))
+        if caps and not closed:
+            faces.append(tuple(range(seg - 1, -1, -1)))
+            base = (m - 1) * seg
+            faces.append(tuple(range(base, base + seg)))
+        return self._add_chunk(verts, faces, color, mat)
+
+    def torus(
+        self,
+        center,
+        normal,
+        r_major: float,
+        r_minor: float,
+        color: Color = (0.7, 0.7, 0.7),
+        mat: str = "matte",
+        seg: int = 32,
+        tube_seg: int = 16,
+    ):
+        """Smooth torus/donut centered at ``center`` with axis ``normal``."""
+        c = np.asarray(center, dtype=np.float64)
+        n = _unit(normal)
+        t = _orthogonal(n)
+        s = np.cross(n, t)
+        angles = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False)
+        pts = c + (np.outer(np.cos(angles), t) + np.outer(np.sin(angles), s)) * float(r_major)
+        return self.tube(pts, float(r_minor), color, mat=mat, seg=tube_seg, closed=True, caps=False)
+
     def grid_quad(self, origin, du, dv, nu: int, nv: int, color_fn: Callable[[float, float], Color], mat: str = "matte"):
         """Subdivided rectangle with a colour per vertex from ``color_fn(s, t)`` (s,t in 0..1)."""
         o = np.asarray(origin, dtype=np.float64)

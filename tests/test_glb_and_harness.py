@@ -188,3 +188,27 @@ def test_cli_inspect_and_fastpass(tmp_path: Path, capsys: pytest.CaptureFixture[
     out = json.loads(capsys.readouterr().out)
     assert out["vertices"] == 8 and out["faces"] == 12
     assert preview.is_file()
+
+
+def test_curved_organic_primitives_glb_roundtrip(tmp_path: Path):
+    b = ba.MeshBuilder()
+    b.sphere((0, 0, 0.5), 0.25, ba.srgb(220, 120, 90), scale_xyz=(1.2, 1.0, 0.8))
+    b.capsule((-0.5, 0, 0.2), (-0.5, 0, 0.8), 0.06, ba.srgb(90, 95, 100))
+    b.rounded_box(0.5, -0.3, 0.0, 1.3, 0.3, 0.45, r=0.05, color=ba.srgb(185, 140, 95))
+    b.lathe([(0.12, 0.0), (0.18, 0.15), (0.09, 0.32), (0.13, 0.42)], center=(-1.2, 0, 0), color=ba.srgb(210, 200, 185))
+    b.tube([(0, 0.8, 0), (0, 0.8, 0.5), (0.3, 0.8, 0.7), (0.6, 0.8, 0.5)], 0.03, ba.srgb(50, 50, 55))
+    b.loft(
+        [
+            [(-0.2, -0.9, 0.0), (0.2, -0.9, 0.0), (0.2, -0.7, 0.0), (-0.2, -0.7, 0.0)],
+            [(-0.15, -0.85, 0.4), (0.15, -0.85, 0.4), (0.15, -0.75, 0.4), (-0.15, -0.75, 0.4)],
+        ],
+        ba.srgb(120, 160, 140),
+    )
+    b.torus((1.2, 0.8, 0.3), (0, 0, 1), 0.2, 0.04, ba.srgb(240, 200, 90))
+
+    out_glb = tmp_path / "curved.glb"
+    stats = b.write_glb(out_glb)
+    assert is_valid_glb(out_glb)
+    assert stats["vertices"] > 1000 and stats["faces"] > 1500
+    loaded = read_glb(out_glb, to_z_up=True)
+    assert np.isfinite(loaded.vertices).all()

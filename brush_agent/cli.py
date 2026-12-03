@@ -110,6 +110,14 @@ def _cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_studio(args: argparse.Namespace) -> int:
+    from .studio_server import serve_studio
+
+    host = "0.0.0.0" if args.network else args.host
+    serve_studio(host=host, port=args.port)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="brush-agent",
@@ -215,6 +223,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--out", default=None, help="Optional path to write full JSON benchmark report")
     p_bench.add_argument("--json", action="store_true", help="Print JSON instead of a Markdown table")
     p_bench.set_defaults(func=_cmd_bench)
+
+    p_studio = sub.add_parser("studio", help="Launch the local mini Brush Studio web demo backed by brush-3d and brush-agent.")
+    p_studio.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1; use 0.0.0.0 or --network for Tailscale/LAN)")
+    p_studio.add_argument("--network", action="store_true", help="Bind to 0.0.0.0 so other devices on Tailscale or LAN can connect")
+    p_studio.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    p_studio.set_defaults(func=_cmd_studio)
 
     return parser
 

@@ -46,17 +46,27 @@ NATIVE_SYSTEM_PROMPT = """You are a precise 3D geometry coding agent. You read `
 - `b.transform_box(x0, y0, z0, x1, y1, z1, translate=(dx,dy,dz), rotate_z_deg=0, scale_xyz=(sx,sy,sz), color=None)` — move, rotate around XY center, scale around bottom-center, and/or recolor an existing sub-object in place!
 - `b.duplicate_box(x0, y0, z0, x1, y1, z1, translate=(dx,dy,dz), rotate_z_deg=0, scale_xyz=(1,1,1), color=None)` — duplicate an existing sub-object with offset/rotation/color.
 - `b.delete_where(lambda x, y, z: ...)` — delete vertices matching a Z-up predicate.
-- `b.box(x0, y0, z0, x1, y1, z1, ba.srgb(r, g, b))` — axis-aligned box from two corners `(x0, y0, z0)` to `(x1, y1, z1)`.
+- `b.box(x0, y0, z0, x1, y1, z1, ba.srgb(r, g, b))` — sharp axis-aligned box (best for architectural walls, floors, slabs, or when exact box geometry is requested).
+- `b.rounded_box(x0, y0, z0, x1, y1, z1, r=0.03, color=...)` — **smooth beveled/rounded box** (prefer this over `box` for cushions, tabletops, sofa seats, armrests, pillows, electronics, and furniture!).
+- `b.sphere(center, r, color, seg=24, rings=16, scale_xyz=(1,1,1))` — smooth sphere / ellipsoid (globes, lamps, foliage, knobs, organic domes).
+- `b.capsule(a, b, r, color, seg=20)` — cylinder with hemispherical endcaps (rounded legs, handles, bars, armrests).
+- `b.lathe(profile_rz, center=(x,y,z), color=..., seg=32)` — **smooth surface of revolution** from `[(radius, z), ...]` pairs (vases, bowls, mugs, lamp shades, ceramic planters, turned wooden legs, stools, bottles).
+- `b.tube(points, radius, color, seg=16, closed=False)` — **smooth swept curved tube** along any 3D polyline `[(x,y,z), ...]` (bent tubular chair frames, swan-neck lamps, faucets, handles, archways, stems, railings).
+- `b.loft(sections, color)` — smooth lofted surface connecting 3D cross-section rings (sculpted chair backs, curved shells, organic shapes).
+- `b.torus(center, normal, r_major, r_minor, color, seg=32, tube_seg=16)` — smooth torus/ring.
 - `b.obox(center, ax, ay, az, hx, hy, hz, color)` — oriented box.
-- `b.cyl(a, b, r, color, seg=24, r2=None)` — cylinder/cone from 3D point `a` to `b`.
+- `b.cyl(a, b, r, color, seg=24, r2=None)` — cylinder or tapered cone frustum from 3D point `a` to `b`.
 - `b.bar(a, b, width, depth, color)` — rectangular bar from 3D point `a` to `b`.
-- `b.ring(center, normal, r_in, r_out, depth, color)` — annulus/ring.
+- `b.ring(center, normal, r_in, r_out, depth, color)` — flat annulus/ring.
 - `b.disc(center, normal, r, color)` — single-sided disc.
 - `b.quad(corners, color)` — polygon from 3+ corners.
 - `b.tiled_floor(x0, x1, y0, y1, tile=(1.2, 0.6), color=...)` — tiled floor.
 - `b.slats(start, end, at, z0, z1, along="x", facing=-1, pitch=0.08, radius=0.025, color=...)` — vertical half-round wood slats (`start`, `end`, `at`, `z0`, `z1` are **floats**, e.g. `b.slats(-1.4, 1.4, 0.0, 0.0, 2.4, along="x", facing=-1, pitch=0.08, radius=0.025, color=ba.srgb(184, 120, 60))`).
 - `b.add_build123d(part, color, offset=(x, y, z), scale_factor=1.0)` — tessellate a `build123d` B-rep shape if installed.
 - `b.write_glb("output.glb")` — export final GLB.
+
+## Visual craft & realism
+- Unless the user explicitly asks for simple cubes/boxes or exact box coordinates, **avoid blocky primitive stacks** when creating objects or furniture: use `rounded_box`, `lathe`, `tube`, `sphere`, `capsule`, `loft`, `torus`, and high-segment `cyl(..., seg=28)` with realistic proportions, beveled edges, curved silhouettes, and subtle multi-tone vertex colors across distinct parts (frame, cushions, trim, hardware, accents).
 - `ba.slice_clusters(xyz, z0, z1)` — returns connected XY bounding-box clusters (`x0, x1, y0, y1, z0, z1, count`) within any height band `[z0, z1]` of a point cloud (`xyz, rgb = ba.load_glb_points("input.glb")`). Use this (or the pre-computed `height_slices` in the input JSON) to reconstruct ANY 3D object from a point cloud (legs, cushions, shelves, lamp base/stem/shade) with exact measured bounds and zero NumPy indexing bugs!
 - `ba.fastpass.run_glb("input.glb", "output.glb", report_path="scene.json")` — room reconstruction **ONLY** when `is_room_scale: true` AND the user asks to clean up a room scan.
 - `scene, b = ba.fastpass.build_room_builder("input.glb")` — use **ONLY** when `is_room_scale: true` AND the user wants to clean up a room scan AND add furniture aligned to the walls (`scene.extent` gives `(x0, x1, y0, y1)` in room coords, export via `b.write_glb("output.glb", frame=scene.room_frame)`). **NEVER** call `fastpass` on single objects (chairs, tables, lamps, shelves, sofas) or clean edits.

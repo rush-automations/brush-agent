@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Brush Studio — Agent Demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot"></span>
+          <span class="brand-name">Brush Studio</span>
+          <span class="brand-sub" id="engine-version">loading engine…</span>
+        </div>
+
+        <div class="toolbar">
+          <select id="preset-select" title="Load starter scene"></select>
+          <label class="btn" for="file-input">Import .ply/.glb</label>
+          <input id="file-input" type="file" accept=".ply,.glb" hidden />
+          <button class="btn" id="btn-export-glb">Export .glb</button>
+          <span class="sep"></span>
+          <button class="btn" id="btn-undo" disabled>Undo</button>
+          <button class="btn" id="btn-redo" disabled>Redo</button>
+          <button class="btn" id="btn-sculpt" aria-pressed="false">Sculpt</button>
+          <button class="btn" id="btn-nav-mode" title="Toggle Orbit vs First-Person / Mobile Fly mode">Nav: Orbit</button>
+          <button class="btn" id="btn-frame" title="Frame scene (F)">Frame</button>
+          <button class="btn btn-accent" id="btn-fastpass" title="Deterministic <1s room cleanup">Fast Pass</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="viewport-pane">
+          <div id="viewport" class="viewport"></div>
+
+          <div class="sculpt-bar hidden" id="sculpt-bar">
+            <div class="sculpt-brushes" id="sculpt-brushes"></div>
+            <label class="sculpt-ctrl">
+              <span>R</span>
+              <input id="sculpt-radius" type="range" min="0.05" max="0.8" step="0.05" value="0.2" />
+            </label>
+            <label class="sculpt-ctrl">
+              <span>S</span>
+              <input id="sculpt-strength" type="range" min="0.05" max="1.0" step="0.05" value="0.35" />
+            </label>
+            <input id="sculpt-color" type="color" value="#9fe870" title="Paint color" />
+          </div>
+
+          <div class="hud-bar">
+            <span id="status-text">Ready</span>
+            <span class="hud-stats" id="mesh-stats">—</span>
+          </div>
+        </section>
+
+        <aside class="agent-pane">
+          <div class="agent-header">
+            <div class="agent-title">Brush Agent</div>
+            <div class="agent-controls">
+              <select id="provider-select" title="Model provider">
+                <option value="ollama">Ollama (Local GPU)</option>
+                <option value="openrouter">OpenRouter</option>
+              </select>
+              <select id="model-select" title="Model"></select>
+              <select id="effort-select" title="Reasoning effort">
+                <option value="none">Thinking: Off (Fast)</option>
+                <option value="low">Thinking: Low</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="chips" id="prompt-chips"></div>
+
+          <div class="chat-log" id="chat-log">
+            <div class="msg msg-system">
+              Load a scene or import a <code>.glb</code>/<code>.ply</code>, then describe any edit, cleanup, or 3D build below. The agent writes Python against <code>brush_agent</code> and live-updates the Brush 3D viewport.
+            </div>
+          </div>
+
+          <form class="composer" id="chat-form">
+            <textarea
+              id="prompt-input"
+              rows="3"
+              placeholder="e.g. Remove the floating clutter cubes and add a warm oak dining table in the center…"
+            ></textarea>
+            <div class="composer-footer">
+              <span class="hint">Ctrl + Enter to run</span>
+              <button type="submit" class="btn btn-primary" id="btn-send">Run Agent</button>
+            </div>
+          </form>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

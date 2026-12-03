@@ -28,6 +28,7 @@ from .builder import MAT, MeshBuilder, scale, srgb
 from .frame import RoomFrame
 from .glb import (
     GLBMesh,
+    glb_to_ply_bytes,
     inspect_components,
     inspect_glb,
     inspect_point_cloud,
@@ -40,6 +41,7 @@ from .glb import (
     srgb_u8_to_linear,
     write_glb,
     write_glb_bytes,
+    write_ply_bytes,
     y_up_to_z_up,
     z_up_to_y_up,
 )

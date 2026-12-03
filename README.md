@@ -55,6 +55,21 @@ brush-agent fastpass input.glb output.glb --report scene.json
 brush-agent inspect input.glb --preview preview.png
 ```
 
+### Mini Brush Studio (interactive web demo)
+
+Run a local mini version of Brush Studio powered by `brush-3d` (`brush-wasm` + `@brush/web-editor`) and `brush-agent` without modifying production Brush:
+
+```bash
+# Build the frontend once (reads brush-3d from ../brush-3d)
+cd studio && npm install && npm run build && cd ..
+
+# Launch the local studio server (http://127.0.0.1:8765)
+uv run brush-agent studio
+
+# Or expose on your LAN / Tailscale network (binds 0.0.0.0 and prints your Tailscale & LAN URLs)
+uv run brush-agent studio --network --port 8765
+```
+
 ### Benchmarking local Ollama vs OpenRouter models
 
 ```bash

@@ -372,6 +372,68 @@ def write_glb(
     }
 
 
+def write_ply_bytes(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    colors: np.ndarray | None = None,
+    *,
+    from_z_up: bool = True,
+    colors_linear: bool = True,
+) -> bytes:
+    """Serialize triangulated geometry + per-vertex sRGB colors to Brush-compatible Y-up binary little-endian PLY."""
+    verts = np.asarray(vertices, dtype=np.float64).reshape(-1, 3)
+    tris = np.asarray(faces, dtype=np.int32).reshape(-1, 3)
+    n, m = len(verts), len(tris)
+    if from_z_up and n > 0:
+        verts = z_up_to_y_up(verts)
+    if colors is None:
+        rgb_u8 = np.full((n, 3), 204, dtype=np.uint8)
+    else:
+        col_arr = np.asarray(colors)
+        if col_arr.dtype == np.uint8:
+            rgb_u8 = col_arr[:, :3].astype(np.uint8)
+        elif colors_linear:
+            rgb_u8 = linear_to_srgb_u8(col_arr[:, :3])
+        else:
+            rgb_u8 = np.round(np.clip(col_arr[:, :3], 0.0, 1.0) * 255.0).astype(np.uint8)
+
+    header = (
+        "ply\n"
+        "format binary_little_endian 1.0\n"
+        f"element vertex {n}\n"
+        "property float x\n"
+        "property float y\n"
+        "property float z\n"
+        "property uchar red\n"
+        "property uchar green\n"
+        "property uchar blue\n"
+        f"element face {m}\n"
+        "property list uchar int vertex_indices\n"
+        "end_header\n"
+    ).encode("ascii")
+
+    v_dtype = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("r", "u1"), ("g", "u1"), ("b", "u1")])
+    v_arr = np.empty(n, dtype=v_dtype)
+    if n > 0:
+        v32 = verts.astype("<f4")
+        v_arr["x"], v_arr["y"], v_arr["z"] = v32[:, 0], v32[:, 1], v32[:, 2]
+        v_arr["r"], v_arr["g"], v_arr["b"] = rgb_u8[:, 0], rgb_u8[:, 1], rgb_u8[:, 2]
+
+    f_dtype = np.dtype([("cnt", "u1"), ("i0", "<i4"), ("i1", "<i4"), ("i2", "<i4")])
+    f_arr = np.empty(m, dtype=f_dtype)
+    if m > 0:
+        f_arr["cnt"] = 3
+        f_arr["i0"], f_arr["i1"], f_arr["i2"] = tris[:, 0], tris[:, 1], tris[:, 2]
+
+    return header + v_arr.tobytes() + f_arr.tobytes()
+
+
+def glb_to_ply_bytes(path: str | Path) -> bytes:
+    """Convert a binary GLB file directly to Brush Y-up binary PLY bytes."""
+    mesh = read_glb(path, to_z_up=False)
+    return write_ply_bytes(mesh.vertices, mesh.faces, mesh.colors, from_z_up=False, colors_linear=True)
+
+
 def load_glb_points(path: str | Path, *, to_z_up: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """Convenience loader returning ``(xyz, rgb_linear)`` directly from a GLB file."""
     mesh = read_glb(path, to_z_up=to_z_up)
