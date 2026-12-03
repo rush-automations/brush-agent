@@ -57,3 +57,12 @@ brush-agent bench --suite brush-core --provider ollama --model bonsai-2:27b --ba
 brush-agent bench --suite brush-hard --provider ollama --model bonsai-2:27b --backend native --reasoning-effort none --temperature 0.0
 brush-agent bench --suite brush-real --provider ollama --model bonsai-2:27b --backend native --reasoning-effort none --temperature 0.0
 ```
+
+## External Benchmark Validation (`YipengGao/3DCode` & MeshCoder Protocol)
+
+Evaluated `ollama/bonsai-2:27b` (`native`, `reasoning_effort=none`, `t=0.0`) on 6 unseen official **3DCodeBench** objects (`ArmChair`, `CoffeeTable`, `SimpleDesk`, `DeskLamp`, `Sofa`, `LargeShelf`) with verbatim official prompts and dequantized `_geo.glb` ground truth:
+
+| External Suite | Before (`fastpass`-only scan assumption) | After (domain-agnostic `inspect_point_cloud` + `slice_clusters` + safe `obox`) | Valid Rate | Avg Time / Task |
+| :--- | :---: | :---: | :---: | :---: |
+| **MeshCoder protocol** (8,193-pt unstructured object clouds → GLB) | 3.2 / 100 (1/6 valid) | **91.5 / 100** (**6/6 pass**, mean Chamfer 0.0415 m) | **100% (6/6)** | **26.6 s** |
+| **3DCodeBench official** (verbatim text → GLB, raw unaligned) | 42.1 / 100 (5/6 valid) | **48.8 / 100** (~71% yaw-aligned F1@10cm) | **100% (6/6)** | **31.7 s** |

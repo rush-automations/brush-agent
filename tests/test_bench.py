@@ -230,3 +230,28 @@ def test_real_suite_transform_duplicate_and_build_room_builder(tmp_path: Path):
     out_aug = tmp_path / "aug.glb"
     b3.write_glb(out_aug, frame=scene.room_frame)
     assert score_glb(out_aug, aug_task.target_glb, tau=aug_task.tau).score > 85.0
+
+
+def test_point_cloud_slice_clusters_and_safe_obox(tmp_path: Path):
+    # Build a 4-legged table point cloud and verify inspect_point_cloud detects 4 leg clusters + 1 top
+    b = ba.MeshBuilder()
+    for lx in (-0.6, 0.6):
+        for ly in (-0.35, 0.35):
+            b.box(lx - 0.04, ly - 0.04, 0.0, lx + 0.04, ly + 0.04, 0.40, ba.srgb(90, 70, 50))
+    b.box(-0.7, -0.45, 0.40, 0.7, 0.45, 0.46, ba.srgb(160, 120, 80))
+    # Also verify degenerate obox axes auto-orthogonalize instead of crashing
+    b.obox((0, 0, 0.43), (0, 0, 1), (0, 0, 0), (0, 0, 0), 0.1, 0.1, 0.02, ba.srgb(200, 200, 200))
+    table_glb = tmp_path / "table.glb"
+    b.write_glb(table_glb)
+
+    from brush_agent.bench import sample_surface
+
+    pts, cols = sample_surface(ba.read_glb(table_glb, to_z_up=True), n_samples=4500, seed=0)
+    pc_glb = tmp_path / "table_pc.glb"
+    ba.write_glb(pc_glb, pts, np.arange(len(pts), dtype=np.int32).reshape(-1, 3), cols, from_z_up=True)
+
+    prof = ba.inspect_point_cloud(pc_glb, n_slices=6)
+    assert prof["is_room_scale"] is False
+    assert len(prof["height_slices"]) >= 4
+    legs = ba.slice_clusters(pts, 0.05, 0.30)
+    assert len(legs) == 4

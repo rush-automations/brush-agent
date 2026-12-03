@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from .glb import inspect_components, inspect_glb, is_valid_glb, render_preview
+from .glb import inspect_components, inspect_glb, inspect_point_cloud, is_valid_glb, render_preview
 
 _PY_BLOCK_RE = re.compile(r"```(?:python|py)\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _ANY_BLOCK_RE = re.compile(r"```\s*\n(.*?)```", re.DOTALL)
@@ -57,11 +57,12 @@ NATIVE_SYSTEM_PROMPT = """You are a precise 3D geometry coding agent. You read `
 - `b.slats(start, end, at, z0, z1, along="x", facing=-1, pitch=0.08, radius=0.025, color=...)` — vertical half-round wood slats (`start`, `end`, `at`, `z0`, `z1` are **floats**, e.g. `b.slats(-1.4, 1.4, 0.0, 0.0, 2.4, along="x", facing=-1, pitch=0.08, radius=0.025, color=ba.srgb(184, 120, 60))`).
 - `b.add_build123d(part, color, offset=(x, y, z), scale_factor=1.0)` — tessellate a `build123d` B-rep shape if installed.
 - `b.write_glb("output.glb")` — export final GLB.
-- `ba.fastpass.run_glb("input.glb", "output.glb", report_path="scene.json")` — deterministic room reconstruction **ONLY** when `noisy_scan_hint` is present in the input JSON (noisy multi-thousand-vertex room scan with floaters).
-- `scene, b = ba.fastpass.build_room_builder("input.glb")` — use this when `noisy_scan_hint` is present AND the user ALSO wants to add/modify furniture aligned to the room! `scene.extent` gives `(x0, x1, y0, y1)` in room coordinates (`z=0` is the floor, center is `cx=(x0+x1)/2, cy=(y0+y1)/2`). Add new pieces to `b` in room coordinates, then call `b.write_glb("output.glb", frame=scene.room_frame)`. **NEVER** call `fastpass` on clean single-object edits.
+- `ba.slice_clusters(xyz, z0, z1)` — returns connected XY bounding-box clusters (`x0, x1, y0, y1, z0, z1, count`) within any height band `[z0, z1]` of a point cloud (`xyz, rgb = ba.load_glb_points("input.glb")`). Use this (or the pre-computed `height_slices` in the input JSON) to reconstruct ANY 3D object from a point cloud (legs, cushions, shelves, lamp base/stem/shade) with exact measured bounds and zero NumPy indexing bugs!
+- `ba.fastpass.run_glb("input.glb", "output.glb", report_path="scene.json")` — room reconstruction **ONLY** when `is_room_scale: true` AND the user asks to clean up a room scan.
+- `scene, b = ba.fastpass.build_room_builder("input.glb")` — use **ONLY** when `is_room_scale: true` AND the user wants to clean up a room scan AND add furniture aligned to the walls (`scene.extent` gives `(x0, x1, y0, y1)` in room coords, export via `b.write_glb("output.glb", frame=scene.room_frame)`). **NEVER** call `fastpass` on single objects (chairs, tables, lamps, shelves, sofas) or clean edits.
 
 ## How to respond
-- Output a single complete, self-contained ```python``` code block that writes `./output.glb`.
+- Always output a single complete, self-contained ```python``` code block that writes `./output.glb` right away (even on Turn 1 — you already have the full bounds, components, and height-slice clusters in the input JSON!).
 - Keep scripts short, clean, and exact to every requested dimension, coordinate, and RGB color.
 - After execution, you will receive the exact bounds, component list, and color summary of `./output.glb` (and optionally a 2x2 preview image).
 - If every number and requirement matches the user request, reply with `DONE` followed by a 1-sentence summary (with NO code block).
@@ -127,7 +128,7 @@ def _chat_completion(
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _format_scene_report(glb_path: Path, label: str) -> str:
+def _format_scene_report(glb_path: Path, label: str, *, include_slices: bool = True) -> str:
     stats = inspect_glb(glb_path)
     comps = inspect_components(glb_path, max_components=12)
     payload: dict[str, Any] = {
@@ -140,11 +141,14 @@ def _format_scene_report(glb_path: Path, label: str) -> str:
     }
     if comps:
         payload["components"] = comps
-    elif stats["vertices"] >= 3000:
-        payload["noisy_scan_hint"] = (
-            "Large point-cloud-like mesh detected; consider ba.fastpass.run_glb('input.glb', 'output.glb') "
-            "or ba.ransac_lines / ba.RoomFrame if asked to clean up a room scan."
-        )
+    elif include_slices and stats["vertices"] >= 500:
+        pc = inspect_point_cloud(glb_path, n_slices=8)
+        payload["point_cloud_profile"] = pc
+        if pc.get("is_room_scale"):
+            payload["room_scan_hint"] = (
+                "Room-scale noisy point cloud detected; if asked to clean up a room scan, use "
+                "ba.fastpass.run_glb('input.glb', 'output.glb') or ba.fastpass.build_room_builder('input.glb')."
+            )
     return json.dumps(payload, indent=2)
 
 

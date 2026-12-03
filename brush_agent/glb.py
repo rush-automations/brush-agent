@@ -471,6 +471,143 @@ def inspect_components(path: str | Path, max_components: int = 20) -> list[dict[
     return out
 
 
+def slice_clusters(
+    xyz: np.ndarray,
+    z0: float,
+    z1: float,
+    *,
+    cell: float | None = None,
+    min_points: int = 8,
+    max_clusters: int = 12,
+) -> list[dict[str, Any]]:
+    """Find 2D XY connected point clusters within height band ``[z0, z1]`` (Z-up meters).
+
+    Works for any 3D object or scene (table legs, chair armrests, shelves, lamp stems, columns).
+    """
+    pts = np.asarray(xyz, dtype=np.float64).reshape(-1, 3)
+    if len(pts) == 0:
+        return []
+    sub = pts[(pts[:, 2] >= float(z0)) & (pts[:, 2] <= float(z1))]
+    if len(sub) < min_points:
+        return []
+
+    lo_xy = np.percentile(sub[:, :2], 1, axis=0)
+    hi_xy = np.percentile(sub[:, :2], 99, axis=0)
+    span = max(float(np.max(hi_xy - lo_xy)), 0.05)
+    c = float(cell) if cell is not None else max(0.025, min(0.15, span / 28.0))
+
+    gx = np.floor((sub[:, 0] - lo_xy[0]) / c).astype(np.int64)
+    gy = np.floor((sub[:, 1] - lo_xy[1]) / c).astype(np.int64)
+    w = int(gx.max()) + 1
+    h = int(gy.max()) + 1
+    if w <= 0 or h <= 0 or w * h > 400_000:
+        lo, hi = np.percentile(sub, 2, axis=0), np.percentile(sub, 98, axis=0)
+        return [
+            {
+                "x0": round(float(lo[0]), 3),
+                "x1": round(float(hi[0]), 3),
+                "y0": round(float(lo[1]), 3),
+                "y1": round(float(hi[1]), 3),
+                "z0": round(float(lo[2]), 3),
+                "z1": round(float(hi[2]), 3),
+                "count": int(len(sub)),
+            }
+        ]
+
+    occ: dict[tuple[int, int], list[int]] = {}
+    for idx, (ix, iy) in enumerate(zip(gx.tolist(), gy.tolist())):
+        if 0 <= ix < w and 0 <= iy < h:
+            occ.setdefault((ix, iy), []).append(idx)
+
+    visited: set[tuple[int, int]] = set()
+    clusters: list[dict[str, Any]] = []
+    for key in occ:
+        if key in visited:
+            continue
+        stack = [key]
+        visited.add(key)
+        pt_indices: list[int] = []
+        while stack:
+            cx, cy = stack.pop()
+            pt_indices.extend(occ[(cx, cy)])
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    nb = (cx + dx, cy + dy)
+                    if nb in occ and nb not in visited:
+                        visited.add(nb)
+                        stack.append(nb)
+        if len(pt_indices) < min_points:
+            continue
+        cp = sub[pt_indices]
+        lo, hi = np.percentile(cp, 2, axis=0), np.percentile(cp, 98, axis=0)
+        clusters.append(
+            {
+                "x0": round(float(lo[0]), 3),
+                "x1": round(float(hi[0]), 3),
+                "y0": round(float(lo[1]), 3),
+                "y1": round(float(hi[1]), 3),
+                "z0": round(float(lo[2]), 3),
+                "z1": round(float(hi[2]), 3),
+                "count": int(len(pt_indices)),
+            }
+        )
+
+    clusters.sort(key=lambda d: d["count"], reverse=True)
+    return clusters[:max_clusters]
+
+
+def inspect_point_cloud(path: str | Path, n_slices: int = 8) -> dict[str, Any]:
+    """Domain-agnostic Z-slice & XY-cluster summary for any unstructured 3D point cloud or dense mesh."""
+    from .scan import dense_mask
+
+    mesh = read_glb(path, to_z_up=True)
+    pts = mesh.vertices
+    if len(pts) == 0:
+        return {"height_slices": [], "is_room_scale": False}
+
+    span_raw = float(np.max(np.percentile(pts, 99, axis=0) - np.percentile(pts, 1, axis=0)))
+    if span_raw > 5.0 and len(pts) > 3000:
+        mask = dense_mask(pts, voxel=0.25, min_count=4)
+        core = pts[mask] if mask.sum() > 200 else pts
+    else:
+        core = pts
+
+    lo, hi = np.percentile(core, 1, axis=0), np.percentile(core, 99, axis=0)
+    size = hi - lo
+    z_edges = np.linspace(float(lo[2]), float(hi[2]), n_slices + 1)
+    slices: list[dict[str, Any]] = []
+    for za, zb in zip(z_edges[:-1], z_edges[1:]):
+        sub = core[(core[:, 2] >= za) & (core[:, 2] <= zb)]
+        if len(sub) < 10:
+            continue
+        slo, shi = np.percentile(sub, 2, axis=0), np.percentile(sub, 98, axis=0)
+        clusts = slice_clusters(core, float(za), float(zb), min_points=max(10, len(sub) // 60), max_clusters=6)
+        slices.append(
+            {
+                "z_range": [round(float(za), 3), round(float(zb), 3)],
+                "count": int(len(sub)),
+                "x_range": [round(float(slo[0]), 3), round(float(shi[0]), 3)],
+                "y_range": [round(float(slo[1]), 3), round(float(shi[1]), 3)],
+                "clusters": [
+                    {"x": [c["x0"], c["x1"]], "y": [c["y0"], c["y1"]], "n": c["count"]} for c in clusts
+                ],
+            }
+        )
+
+    is_room_scale = bool(max(float(size[0]), float(size[1])) >= 3.5 and float(size[2]) >= 2.0)
+    return {
+        "core_bounds_z_up": {
+            "min": [round(float(v), 3) for v in lo],
+            "max": [round(float(v), 3) for v in hi],
+        },
+        "core_size_m": [round(float(v), 3) for v in size],
+        "is_room_scale": is_room_scale,
+        "height_slices": slices,
+    }
+
+
 def render_preview(glb_path: str | Path, out_path: str | Path, size: int = 320) -> str:
     """Render a fast 2x2 orthographic multi-view preview PNG (plan, front, side, iso) using pure NumPy + PIL."""
     from .scan import raster, save_png

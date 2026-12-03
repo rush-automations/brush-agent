@@ -199,11 +199,21 @@ class MeshBuilder:
         return self._add_chunk(p, faces, color, mat)
 
     def obox(self, center, ax, ay, az, hx: float, hy: float, hz: float, color: Color, mat: str = "matte"):
-        """Oriented box: centre, three axis directions (normalised here), half sizes."""
+        """Oriented box: centre, three axis directions (auto-orthogonalised if degenerate), half sizes."""
         c = np.asarray(center, dtype=np.float64)
-        vx = _unit(ax) * float(hx)
-        vy = _unit(ay) * float(hy)
-        vz = _unit(az) * float(hz)
+        ax_v = np.asarray(ax, dtype=np.float64)
+        ay_v = np.asarray(ay, dtype=np.float64)
+        az_v = np.asarray(az, dtype=np.float64)
+        ex = _unit(ax_v) if float(np.linalg.norm(ax_v)) > 1e-9 else np.array([1.0, 0.0, 0.0])
+        if float(np.linalg.norm(ay_v)) > 1e-9 and abs(float(np.dot(ex, _unit(ay_v)))) < 0.99:
+            ey = _unit(ay_v - np.dot(ay_v, ex) * ex)
+        else:
+            ey = _orthogonal(ex)
+        if float(np.linalg.norm(az_v)) > 1e-9 and abs(float(np.dot(np.cross(ex, ey), _unit(az_v)))) > 0.05:
+            ez = _unit(az_v)
+        else:
+            ez = _unit(np.cross(ex, ey))
+        vx, vy, vz = ex * float(hx), ey * float(hy), ez * float(hz)
         p = np.array(
             [c + sx * vx + sy * vy + sz * vz for sz in (-1, 1) for sy in (-1, 1) for sx in (-1, 1)],
             dtype=np.float64,
