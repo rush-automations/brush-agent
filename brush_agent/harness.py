@@ -83,6 +83,7 @@ class HarnessConfig:
     vision: bool = False
     max_turns: int = 5
     temperature: float = 0.1
+    enabled_tools: list[str] | None = None  # None = default full brush_agent toolset; [] = base Python + uv only
 
     @property
     def resolved_model(self) -> str:

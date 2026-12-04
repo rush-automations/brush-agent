@@ -32,8 +32,10 @@ import numpy as np
 from .builder import MeshBuilder, srgb
 from .fastpass import FastPassConfig, run_glb as fastpass_run_glb
 from .frame import RoomFrame
+from .gen3d import Gen3DConfig, gen3d_status, generate_3d_asset
 from .glb import glb_to_ply_bytes, inspect_glb, read_glb, write_glb, write_ply_bytes
 from .harness import DEFAULT_OLLAMA_MODEL, DEFAULT_OPENROUTER_MODEL, HarnessConfig, run_glb_agent
+from .native_harness import AVAILABLE_TOOLS, DEFAULT_ENABLED_TOOLS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DIST_DIR = REPO_ROOT / "studio" / "dist"
@@ -46,6 +48,12 @@ class _RunRecord:
     prompt: str = ""
     provider: str = "ollama"
     model: str = DEFAULT_OLLAMA_MODEL
+    enabled_tools: list[str] = field(default_factory=lambda: list(DEFAULT_ENABLED_TOOLS))
+    phase: str = "Starting…"
+    current_turn: int = 0
+    live_text: str = ""
+    live_reasoning: str = ""
+    steps: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
     reply: str = ""
     stats: dict[str, Any] | None = None
@@ -54,19 +62,32 @@ class _RunRecord:
     error: str | None = None
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
+    _cond: threading.Condition = field(default_factory=threading.Condition, repr=False)
+    _stream_events: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
-    def to_dict(self) -> dict[str, Any]:
+    def push_stream(self, payload: dict[str, Any]) -> None:
+        with self._cond:
+            self._stream_events.append(payload)
+            self._cond.notify_all()
+
+    def to_dict(self, include_mesh: bool = True) -> dict[str, Any]:
         return {
             "id": self.id,
             "status": self.status,
             "prompt": self.prompt,
             "provider": self.provider,
             "model": self.model,
+            "enabled_tools": self.enabled_tools,
+            "phase": self.phase,
+            "current_turn": self.current_turn,
+            "live_text": self.live_text,
+            "live_reasoning": self.live_reasoning,
+            "steps": self.steps,
             "events": self.events[-40:],
             "reply": self.reply,
             "stats": self.stats,
-            "ply_b64": self.ply_b64 if self.status == "completed" else None,
-            "glb_b64": self.glb_b64 if self.status == "completed" else None,
+            "ply_b64": self.ply_b64 if (include_mesh and self.status == "completed") else None,
+            "glb_b64": self.glb_b64 if (include_mesh and self.status == "completed") else None,
             "error": self.error,
             "elapsed_s": round((self.finished_at or time.time()) - self.started_at, 2),
         }
@@ -153,10 +174,62 @@ class StudioState:
     def start_run(self, payload: dict[str, Any]) -> _RunRecord:
         glb_b64 = str(payload.get("glb_base64") or "")
         prompt = str(payload.get("prompt") or "").strip()
-        if not glb_b64:
+        mode = str(payload.get("mode") or "agent").strip().lower()
+        if mode not in ("agent", "gen3d"):
+            raise ValueError(f"Unsupported mode: {mode}")
+        if mode == "agent" and not glb_b64:
             raise ValueError("Missing glb_base64 in request body")
         if not prompt:
             raise ValueError("Missing prompt in request body")
+
+        if mode == "gen3d":
+            height_raw = payload.get("height_m")
+            height_m = float(height_raw) if height_raw not in (None, "") else None
+            run_id = uuid.uuid4().hex[:12]
+            rec = _RunRecord(
+                id=run_id,
+                prompt=prompt,
+                provider="local-3d",
+                model="hunyuan3d-2mini",
+                enabled_tools=["gen3d"],
+                phase="Acquiring GPU & unloading Ollama…",
+            )
+            with self._lock:
+                self.runs[run_id] = rec
+
+            def _gen3d_worker() -> None:
+                with tempfile.TemporaryDirectory(prefix=f"brush-gen3d-{run_id}-") as tmp:
+                    out_path = Path(tmp) / "output.glb"
+
+                    def _on_status(msg: str) -> None:
+                        with self._lock:
+                            rec.phase = msg
+                            rec.events.append({"type": "status", "message": msg})
+                            elapsed = round(time.time() - rec.started_at, 2)
+                        rec.push_stream({"type": "status", "phase": msg, "message": msg, "elapsed_s": elapsed})
+
+                    try:
+                        generate_3d_asset(prompt, out_path, height_m=height_m, config=Gen3DConfig(), on_status=_on_status)
+                        stats = inspect_glb(out_path)
+                        with self._lock:
+                            rec.reply = f"Generated 3D asset ({stats['vertices']:,} verts · {stats['faces']:,} tris)."
+                            rec.stats = stats
+                            rec.glb_b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
+                            rec.ply_b64 = base64.b64encode(glb_to_ply_bytes(out_path)).decode("ascii")
+                            rec.status = "completed"
+                            rec.phase = "Completed"
+                            rec.finished_at = time.time()
+                        rec.push_stream({"type": "done", "status": "completed", "elapsed_s": round(rec.finished_at - rec.started_at, 2)})
+                    except Exception as exc:
+                        with self._lock:
+                            rec.status = "failed"
+                            rec.phase = "Failed"
+                            rec.error = str(exc)
+                            rec.finished_at = time.time()
+                        rec.push_stream({"type": "done", "status": "failed", "error": str(exc)})
+
+            threading.Thread(target=_gen3d_worker, daemon=True).start()
+            return rec
 
         provider = str(payload.get("provider") or "ollama")
         if provider not in ("ollama", "openrouter"):
@@ -170,10 +243,22 @@ class StudioState:
             reasoning_effort = None
         vision = bool(payload.get("vision", False))
         api_key = str(payload.get("api_key") or "").strip() or None
+        raw_tools = payload.get("enabled_tools")
+        if raw_tools is None:
+            enabled_tools: list[str] = list(DEFAULT_ENABLED_TOOLS)
+            if vision and "vision" not in enabled_tools:
+                enabled_tools.append("vision")
+        elif isinstance(raw_tools, list):
+            valid_ids = {t["id"] for t in AVAILABLE_TOOLS}
+            enabled_tools = [str(t) for t in raw_tools if str(t) in valid_ids]
+        else:
+            raise ValueError("enabled_tools must be a list of tool IDs")
+        if "vision" in enabled_tools:
+            vision = True
 
         raw_glb = base64.b64decode(glb_b64)
         run_id = uuid.uuid4().hex[:12]
-        rec = _RunRecord(id=run_id, prompt=prompt, provider=provider, model=model)
+        rec = _RunRecord(id=run_id, prompt=prompt, provider=provider, model=model, enabled_tools=enabled_tools)
         with self._lock:
             self.runs[run_id] = rec
 
@@ -184,8 +269,83 @@ class StudioState:
                 in_path.write_bytes(raw_glb)
 
                 def _on_event(ev: dict[str, Any]) -> None:
+                    ev_type = ev.get("type")
+                    turn = int(ev.get("turn") or rec.current_turn or 0)
                     with self._lock:
-                        rec.events.append(ev)
+                        if ev_type == "delta":
+                            kind = ev.get("kind") or "content"
+                            chunk = str(ev.get("text") or "")
+                            if kind == "reasoning":
+                                rec.live_reasoning += chunk
+                                rec.phase = f"Turn {turn} · Thinking…"
+                            else:
+                                rec.live_text += chunk
+                                rec.phase = f"Turn {turn} · Writing code…"
+                        else:
+                            rec.events.append(ev)
+                            if ev_type == "inspect":
+                                rec.phase = f"Inspected input ({ev.get('vertices', 0):,} verts · {ev.get('faces', 0):,} tris)"
+                            elif ev_type == "turn_start":
+                                rec.current_turn = turn
+                                rec.live_text = ""
+                                rec.live_reasoning = ""
+                                rec.phase = f"Turn {turn} · Contacting {model}…"
+                            elif ev_type == "assistant":
+                                step = {
+                                    "turn": turn,
+                                    "code": ev.get("code"),
+                                    "summary": str(ev.get("content") or "")[:300],
+                                    "status": "generated",
+                                }
+                                rec.steps.append(step)
+                                rec.phase = f"Turn {turn} · Generated code" if ev.get("code") else f"Turn {turn} · Finalizing…"
+                            elif ev_type == "exec_start":
+                                rec.phase = f"Turn {turn} · Running Python script…"
+                            elif ev_type == "exec":
+                                rc = ev.get("returncode")
+                                for s in reversed(rec.steps):
+                                    if s.get("turn") == turn:
+                                        s["returncode"] = rc
+                                        s["stdout"] = ev.get("stdout") or ""
+                                        s["stderr"] = ev.get("stderr") or ""
+                                        s["status"] = "ok" if rc == 0 else "error"
+                                        break
+                                rec.phase = f"Turn {turn} · Python exited {rc}"
+                            elif ev_type == "mesh_ready":
+                                for s in reversed(rec.steps):
+                                    if s.get("turn") == turn:
+                                        s["vertices"] = ev.get("vertices")
+                                        s["faces"] = ev.get("faces")
+                                        break
+                                rec.phase = f"Turn {turn} · Mesh ready ({ev.get('vertices', 0):,} verts · {ev.get('faces', 0):,} tris)"
+                            elif ev_type == "preview":
+                                for s in reversed(rec.steps):
+                                    if s.get("turn") == turn:
+                                        s["preview_b64"] = ev.get("image_b64")
+                                        break
+                                rec.phase = f"Turn {turn} · Visual verifier inspecting 6-view sheet…"
+                            elif ev_type == "checkpoint":
+                                for s in reversed(rec.steps):
+                                    if s.get("turn") == turn:
+                                        s["visual_score"] = ev.get("score")
+                                        s["critique"] = ev.get("critique") or ""
+                                        s["best"] = True
+                                        break
+                                rec.phase = f"Turn {turn} · Visual score {ev.get('score')}/100 (best)"
+                            elif ev_type == "rollback":
+                                for s in reversed(rec.steps):
+                                    if s.get("turn") == turn:
+                                        s["visual_score"] = ev.get("score")
+                                        s["critique"] = ev.get("critique") or ""
+                                        s["rolled_back_to"] = ev.get("restored_turn")
+                                        break
+                                rec.phase = f"Turn {turn} · Rolled back to Turn {ev.get('restored_turn')}"
+                            elif ev_type == "error":
+                                rec.phase = f"Turn {turn} · Error"
+                        elapsed = round(time.time() - rec.started_at, 2)
+                        phase = rec.phase
+
+                    rec.push_stream({**ev, "phase": phase, "elapsed_s": elapsed})
 
                 try:
                     cfg = HarnessConfig(
@@ -198,6 +358,7 @@ class StudioState:
                         temperature=0.0,
                         max_turns=4,
                         timeout_seconds=180,
+                        enabled_tools=enabled_tools,
                     )
                     res = run_glb_agent(in_path, out_path, prompt, config=cfg, on_event=_on_event)
                     with self._lock:
@@ -207,15 +368,20 @@ class StudioState:
                             rec.glb_b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
                             rec.ply_b64 = base64.b64encode(glb_to_ply_bytes(out_path)).decode("ascii")
                             rec.status = "completed"
+                            rec.phase = "Completed"
                         else:
                             rec.status = "failed"
+                            rec.phase = "Failed"
                             rec.error = res.error or "Agent failed to produce a valid GLB"
                         rec.finished_at = time.time()
+                    rec.push_stream({"type": "done", "status": rec.status, "elapsed_s": round(rec.finished_at - rec.started_at, 2)})
                 except Exception as exc:
                     with self._lock:
                         rec.status = "failed"
+                        rec.phase = "Failed"
                         rec.error = str(exc)
                         rec.finished_at = time.time()
+                    rec.push_stream({"type": "done", "status": "failed", "error": str(exc)})
 
         threading.Thread(target=_worker, daemon=True).start()
         return rec
@@ -267,6 +433,8 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
                         "default_ollama_model": DEFAULT_OLLAMA_MODEL if DEFAULT_OLLAMA_MODEL in models else (models[0] if models else DEFAULT_OLLAMA_MODEL),
                         "has_openrouter_key": bool((os.environ.get("OPENROUTER_API_KEY") or "").strip()),
                         "default_openrouter_model": DEFAULT_OPENROUTER_MODEL,
+                        "available_tools": AVAILABLE_TOOLS,
+                        "gen3d": gen3d_status(),
                     }
                 )
                 return
@@ -278,6 +446,45 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
             if path.startswith("/api/presets/") and path.endswith(".ply"):
                 pid = path[len("/api/presets/") : -len(".ply")]
                 self._send_bytes(_build_preset_ply(pid), "application/octet-stream")
+                return
+
+            if path.startswith("/api/agent/runs/") and path.endswith("/stream"):
+                run_id = path[len("/api/agent/runs/") : -len("/stream")].strip("/")
+                rec = state.get_run(run_id)
+                if rec is None:
+                    self._send_json({"error": "Run not found"}, status=404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                idx = 0
+                try:
+                    # Send initial state snapshot (without heavy mesh payload)
+                    snap = json.dumps({"type": "snapshot", "state": rec.to_dict(include_mesh=False)})
+                    self.wfile.write(f"data: {snap}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    while True:
+                        with rec._cond:
+                            while idx >= len(rec._stream_events) and rec.status == "running":
+                                rec._cond.wait(timeout=1.0)
+                                if idx >= len(rec._stream_events) and rec.status == "running":
+                                    hb = json.dumps({"type": "heartbeat", "elapsed_s": round(time.time() - rec.started_at, 2), "phase": rec.phase})
+                                    self.wfile.write(f"data: {hb}\n\n".encode("utf-8"))
+                                    self.wfile.flush()
+                            pending = list(rec._stream_events[idx:])
+                            idx = len(rec._stream_events)
+                            done = rec.status != "running"
+                        for ev in pending:
+                            self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode("utf-8"))
+                        if pending:
+                            self.wfile.flush()
+                        if done:
+                            break
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
                 return
 
             if path.startswith("/api/agent/runs/"):

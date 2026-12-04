@@ -118,6 +118,59 @@ def _cmd_studio(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_gen3d_setup(args: argparse.Namespace) -> int:
+    from .gen3d import DEFAULT_GEN3D_VENV, setup_gen3d_env
+
+    venv_dir = Path(args.venv_dir) if args.venv_dir else DEFAULT_GEN3D_VENV
+    setup_gen3d_env(venv_dir=venv_dir)
+    return 0
+
+
+def _cmd_gen3d(args: argparse.Namespace) -> int:
+    from .gen3d import Gen3DConfig, generate_3d_asset
+
+    cfg = Gen3DConfig(
+        steps=args.steps,
+        octree_resolution=args.octree_res,
+        seed=args.seed,
+    )
+    out = generate_3d_asset(
+        args.prompt,
+        args.output_glb,
+        height_m=args.height,
+        reference_image=args.image,
+        config=cfg,
+        on_status=lambda m: print(f"[gen3d] {m}", flush=True),
+    )
+    print(json.dumps(inspect_glb(out), indent=2))
+    return 0
+
+
+def _cmd_visual_bench(args: argparse.Namespace) -> int:
+    from .visual_bench import run_visual_benchmark
+
+    enabled_tools = None
+    if args.tools is not None:
+        enabled_tools = [] if args.tools == ["none"] else list(args.tools)
+    report = run_visual_benchmark(
+        mode=args.mode,
+        model=args.model,
+        enabled_tools=enabled_tools,
+        judge_provider=args.judge_provider,
+        judge_model=args.judge_model,
+        api_key=args.api_key,
+        task_filter=args.tasks,
+        out_dir=args.out_dir,
+        reasoning_effort=args.reasoning_effort,
+    )
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(report.to_json() + "\n", encoding="utf-8")
+    print(report.to_json() if args.json else report.to_markdown())
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="brush-agent",
@@ -229,6 +282,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_studio.add_argument("--network", action="store_true", help="Bind to 0.0.0.0 so other devices on Tailscale or LAN can connect")
     p_studio.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     p_studio.set_defaults(func=_cmd_studio)
+
+    p_g3s = sub.add_parser("gen3d-setup", help="Install isolated PyTorch CUDA + Hunyuan3D-2mini venv for local 3D generation.")
+    p_g3s.add_argument("--venv-dir", default=None, help="Target venv directory (default: ~/.brush-agent/gen3d-venv)")
+    p_g3s.set_defaults(func=_cmd_gen3d_setup)
+
+    p_g3 = sub.add_parser("gen3d", help="Generate a Brush-ready vertex-colored GLB locally (auto-unloads Ollama VRAM first).")
+    p_g3.add_argument("output_glb", help="Path to write the generated .glb file")
+    p_g3.add_argument("prompt", help="Text description of the 3D object to generate")
+    p_g3.add_argument("--height", type=float, default=None, help="Optional target height in meters")
+    p_g3.add_argument("--image", default=None, help="Optional reference image PNG/JPG (skips Text->Image phase)")
+    p_g3.add_argument("--steps", type=int, default=24, help="Hunyuan3D-2mini diffusion steps (default: 24)")
+    p_g3.add_argument("--octree-res", type=int, default=256, help="Marching cubes octree resolution (default: 256)")
+    p_g3.add_argument("--seed", type=int, default=42, help="Random seed")
+    p_g3.set_defaults(func=_cmd_gen3d)
+
+    p_vb = sub.add_parser("visual-bench", help="Run T3Bench-mini open-ended visual shape benchmark with GPTEval3D-style VLM judge.")
+    p_vb.add_argument("--mode", choices=("ollama", "openrouter", "gen3d"), default="ollama", help="Generator mode (default: ollama)")
+    p_vb.add_argument("--model", default=None, help="Generator LLM model ID (for ollama/openrouter mode)")
+    p_vb.add_argument("--tools", nargs="*", default=None, help="Enabled harness tools (pass 'none' for base Python+uv only)")
+    p_vb.add_argument("--judge-provider", choices=("ollama", "openrouter"), default="ollama", help="VLM judge provider (default: ollama)")
+    p_vb.add_argument("--judge-model", default=DEFAULT_OLLAMA_MODEL, help="VLM judge model ID (default: bonsai-2:27b)")
+    p_vb.add_argument("--api-key", default=None, help="OpenRouter API key (or OPENROUTER_API_KEY env var)")
+    p_vb.add_argument("--reasoning-effort", default="none", help="Reasoning effort for generator LLM (default: none)")
+    p_vb.add_argument("--tasks", nargs="*", default=None, help="Subset of task IDs (e.g. t3_oak_tree t3_ceramic_vase)")
+    p_vb.add_argument("--out-dir", default=None, help="Directory to save generated GLBs and 6-view render sheets")
+    p_vb.add_argument("--out", default=None, help="Optional path to save JSON report")
+    p_vb.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
+    p_vb.set_defaults(func=_cmd_visual_bench)
 
     return parser
 

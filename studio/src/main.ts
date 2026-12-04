@@ -328,6 +328,155 @@ function appendAgentCard(text: string, ok: boolean, trace = '', elapsed?: number
   return el;
 }
 
+function stripCodeBlocks(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, '').trim();
+}
+
+function createLiveRunCard() {
+  const card = document.createElement('div');
+  card.className = 'msg msg-agent msg-ok msg-live';
+
+  const header = document.createElement('div');
+  header.className = 'live-header';
+  const dot = document.createElement('span');
+  dot.className = 'live-dot';
+  const phaseEl = document.createElement('span');
+  phaseEl.className = 'live-phase';
+  phaseEl.textContent = 'Starting…';
+  const timerEl = document.createElement('span');
+  timerEl.className = 'live-timer';
+  timerEl.textContent = '0.0s';
+  header.append(dot, phaseEl, timerEl);
+
+  const summaryEl = document.createElement('div');
+  summaryEl.className = 'live-summary hidden';
+
+  const details = document.createElement('details');
+  details.className = 'trace-details';
+  details.open = true;
+
+  const detailsSummary = document.createElement('summary');
+  detailsSummary.textContent = 'Behind the scenes';
+  details.append(detailsSummary);
+
+  const stepsEl = document.createElement('div');
+  stepsEl.className = 'trace-steps';
+  details.append(stepsEl);
+
+  const reasoningEl = document.createElement('pre');
+  reasoningEl.className = 'live-reasoning hidden';
+  details.append(reasoningEl);
+
+  const codeEl = document.createElement('pre');
+  codeEl.className = 'live-code hidden';
+  details.append(codeEl);
+
+  const metaEl = document.createElement('div');
+  metaEl.className = 'msg-meta hidden';
+
+  card.append(header, summaryEl, details, metaEl);
+  $('chat-log').append(card);
+  $('chat-log').scrollTop = 1e9;
+
+  return { card, header, dot, phaseEl, timerEl, summaryEl, details, detailsSummary, stepsEl, reasoningEl, codeEl, metaEl };
+}
+
+function renderStepsInto(container: HTMLElement, steps: any[]) {
+  container.innerHTML = '';
+  for (const s of steps) {
+    const row = document.createElement('div');
+    row.className = `step-item step-${s.status || 'generated'}`;
+
+    const top = document.createElement('div');
+    top.className = 'step-top';
+    const label = document.createElement('span');
+    const rcPart = s.returncode !== undefined ? ` · exit ${s.returncode}` : '';
+    const vertPart = s.vertices !== undefined ? ` · ${Number(s.vertices).toLocaleString()} verts` : '';
+    const scorePart = s.visual_score !== undefined && s.visual_score !== null ? ` · visual ${Number(s.visual_score).toFixed(0)}/100` : '';
+    const rbPart = s.rolled_back_to !== undefined ? ` · rolled back → T${s.rolled_back_to}` : '';
+    label.textContent = `Turn ${s.turn}${rcPart}${vertPart}${scorePart}${rbPart}`;
+    top.append(label);
+
+    if (s.code) {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn-copy';
+      copyBtn.textContent = 'Copy Python';
+      copyBtn.addEventListener('click', () => {
+        void navigator.clipboard?.writeText(s.code);
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => {
+          copyBtn.textContent = 'Copy Python';
+        }, 1200);
+      });
+      top.append(copyBtn);
+    }
+    row.append(top);
+
+    if (s.preview_b64) {
+      const img = document.createElement('img');
+      img.className = 'step-preview';
+      img.src = `data:image/png;base64,${s.preview_b64}`;
+      img.alt = `Turn ${s.turn} 6-view visual verification sheet`;
+      row.append(img);
+    }
+    if (s.critique) {
+      const crit = document.createElement('div');
+      crit.className = 'step-critique';
+      crit.textContent = s.critique;
+      row.append(crit);
+    }
+    if (s.code) {
+      const pre = document.createElement('pre');
+      pre.className = 'step-code';
+      pre.textContent = s.code;
+      row.append(pre);
+    }
+    if (s.stdout) {
+      const out = document.createElement('pre');
+      out.className = 'step-out';
+      out.textContent = s.stdout;
+      row.append(out);
+    }
+    if (s.stderr) {
+      const err = document.createElement('pre');
+      err.className = 'step-err';
+      err.textContent = s.stderr;
+      row.append(err);
+    }
+    container.append(row);
+  }
+}
+
+async function waitForRunStream(
+  runId: string,
+  onEvent: (ev: any) => void,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      es.close();
+      resolve();
+    };
+    const es = new EventSource(`/api/agent/runs/${runId}/stream`);
+    es.onmessage = (msg) => {
+      try {
+        const ev = JSON.parse(msg.data);
+        onEvent(ev);
+        if (ev.type === 'done') finish();
+      } catch {
+        // ignore malformed chunk
+      }
+    };
+    es.onerror = () => {
+      // Fall back cleanly; caller will fetch final state or poll if still running
+      finish();
+    };
+  });
+}
+
 async function runPrompt(prompt: string) {
   const clean = prompt.trim();
   if (!clean || busy) return;
@@ -335,71 +484,187 @@ async function runPrompt(prompt: string) {
   $<HTMLButtonElement>('btn-send').disabled = true;
   appendUserMsg(clean);
 
-  const liveCard = appendAgentCard('Running Brush Agent…', true, 'Starting…');
-  const provider = $<HTMLSelectElement>('provider-select').value;
-  const model = $<HTMLSelectElement>('model-select').value;
+  const ui = createLiveRunCard();
+  const isGen3D = runMode === 'gen3d';
+  const provider = isGen3D ? 'local-3d' : $<HTMLSelectElement>('provider-select').value;
+  const modelInput = $<HTMLInputElement>('model-input');
+  const model = isGen3D
+    ? 'hunyuan3d-2mini'
+    : modelInput.value.trim() || (provider === 'ollama' ? ollamaModels[0] : defaultOpenRouter);
+  if (!isGen3D && modelInput.value.trim()) {
+    try {
+      localStorage.setItem(`brush_studio_model_${provider}`, model);
+    } catch {
+      // ignore storage errors
+    }
+  }
   const reasoning_effort = $<HTMLSelectElement>('effort-select').value;
+  const api_key =
+    !isGen3D && provider === 'openrouter' ? $<HTMLInputElement>('openrouter-key-input').value.trim() : '';
+  const activeTools = isGen3D ? ['gen3d'] : Array.from(enabledTools);
+  const heightRaw = $<HTMLInputElement>('gen3d-height').value.trim();
+  const height_m = heightRaw ? Number(heightRaw) : undefined;
+
+  const addTimelineBadge = (text: string, cls = '') => {
+    const b = document.createElement('div');
+    b.className = `timeline-line ${cls}`.trim();
+    b.textContent = text;
+    ui.stepsEl.append(b);
+    $('chat-log').scrollTop = 1e9;
+  };
 
   try {
     const glb = doc.export('glb');
-    setStatus(`Running ${model}…`);
+    setStatus(isGen3D ? 'Running local 3D Gen (unloading Ollama)…' : `Running ${model}…`);
     const startResp = await fetch('/api/agent/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        mode: runMode,
         glb_base64: bytesToBase64(glb),
         prompt: clean,
         provider,
         model,
         backend: 'native',
         reasoning_effort,
+        enabled_tools: activeTools,
+        ...(height_m ? { height_m } : {}),
+        ...(api_key ? { api_key } : {}),
       }),
     });
     const started = await startResp.json();
     if (!startResp.ok) throw new Error(started.error || 'Failed to start run');
 
     const runId: string = started.id;
-    while (true) {
-      await new Promise((r) => setTimeout(r, 900));
-      const pollResp = await fetch(`/api/agent/runs/${runId}`);
-      const state = await pollResp.json();
-      const traceLines = (state.events || []).map((ev: any) => {
-        if (ev.type === 'assistant') return `Turn ${ev.turn}: generated code`;
-        if (ev.type === 'exec') return `Turn ${ev.turn}: python exit ${ev.returncode}`;
-        if (ev.type === 'error') return `Error: ${ev.error}`;
-        return String(ev.type || '');
-      });
-      const traceEl = liveCard.querySelector('.msg-trace');
-      if (traceEl) traceEl.textContent = traceLines.join('\n') || `Working… (${state.elapsed_s}s)`;
+    let streamText = '';
+    let streamReasoning = '';
 
-      if (state.status === 'completed') {
-        if (state.ply_b64) {
-          loadPlyBytes(
-            base64ToBytes(state.ply_b64),
-            `Updated by ${model} in ${state.elapsed_s}s`,
-            true,
-          );
+    await waitForRunStream(runId, (ev) => {
+      if (ev.elapsed_s !== undefined) ui.timerEl.textContent = `${Number(ev.elapsed_s).toFixed(1)}s`;
+      if (ev.phase) {
+        ui.phaseEl.textContent = ev.phase;
+        setStatus(`${model} · ${ev.phase}`);
+      }
+
+      if (ev.type === 'snapshot' && ev.state) {
+        if (ev.state.phase) ui.phaseEl.textContent = ev.state.phase;
+        if (ev.state.live_text) {
+          streamText = ev.state.live_text;
+          ui.codeEl.classList.remove('hidden');
+          ui.codeEl.textContent = streamText;
         }
-        liveCard.firstElementChild!.textContent = state.reply || 'Updated mesh in viewport.';
-        const meta = document.createElement('div');
-        meta.className = 'msg-meta';
-        meta.textContent = `${model} · ${state.elapsed_s}s · ${state.stats?.vertices?.toLocaleString() ?? '?'} verts`;
-        liveCard.append(meta);
-        break;
+      } else if (ev.type === 'status') {
+        addTimelineBadge(String(ev.message || ev.phase || 'Working…'));
+      } else if (ev.type === 'inspect') {
+        addTimelineBadge(`Inspected input: ${Number(ev.vertices).toLocaleString()} verts · ${Number(ev.faces).toLocaleString()} tris`);
+      } else if (ev.type === 'turn_start') {
+        streamText = '';
+        streamReasoning = '';
+        ui.codeEl.textContent = '';
+        ui.reasoningEl.textContent = '';
+        ui.reasoningEl.classList.add('hidden');
+        addTimelineBadge(`Turn ${ev.turn} · Generating Python…`);
+      } else if (ev.type === 'delta') {
+        if (ev.kind === 'reasoning') {
+          streamReasoning += ev.text || '';
+          ui.reasoningEl.classList.remove('hidden');
+          ui.reasoningEl.textContent = streamReasoning;
+          ui.reasoningEl.scrollTop = 1e9;
+        } else {
+          streamText += ev.text || '';
+          ui.codeEl.classList.remove('hidden');
+          ui.codeEl.textContent = streamText;
+          ui.codeEl.scrollTop = 1e9;
+        }
+        $('chat-log').scrollTop = 1e9;
+      } else if (ev.type === 'exec_start') {
+        addTimelineBadge(`Turn ${ev.turn} · Executing Python script…`);
+      } else if (ev.type === 'exec') {
+        const ok = ev.returncode === 0;
+        addTimelineBadge(
+          `Turn ${ev.turn} · Python exit ${ev.returncode}${ev.stderr && !ok ? `: ${String(ev.stderr).split('\n')[0]}` : ''}`,
+          ok ? 'tl-ok' : 'tl-err',
+        );
+      } else if (ev.type === 'mesh_ready') {
+        addTimelineBadge(
+          `Turn ${ev.turn} · Built ${Number(ev.vertices).toLocaleString()} verts · ${Number(ev.faces).toLocaleString()} tris`,
+          'tl-ok',
+        );
+      } else if (ev.type === 'preview' && ev.image_b64) {
+        const img = document.createElement('img');
+        img.className = 'step-preview';
+        img.src = `data:image/png;base64,${ev.image_b64}`;
+        img.alt = `Turn ${ev.turn} 6-view preview`;
+        ui.stepsEl.append(img);
+        $('chat-log').scrollTop = 1e9;
+      } else if (ev.type === 'checkpoint') {
+        addTimelineBadge(
+          `Turn ${ev.turn} · Visual Verifier: ${Number(ev.score).toFixed(0)}/100 (new best)${ev.critique ? ` — ${ev.critique}` : ''}`,
+          'tl-ok',
+        );
+      } else if (ev.type === 'rollback') {
+        addTimelineBadge(
+          `Turn ${ev.turn} · Rolled back to Turn ${ev.restored_turn}${ev.score !== undefined ? ` (${Number(ev.score).toFixed(0)} < ${Number(ev.best_score).toFixed(0)})` : ''}`,
+          'tl-err',
+        );
+      } else if (ev.type === 'error') {
+        addTimelineBadge(`Error: ${ev.error}`, 'tl-err');
       }
-      if (state.status === 'failed') {
-        liveCard.classList.remove('msg-ok');
-        liveCard.classList.add('msg-err');
-        liveCard.firstElementChild!.textContent = state.error || 'Agent run failed';
-        setStatus(`Agent failed: ${state.error || 'unknown error'}`);
-        break;
+    });
+
+    // Fetch final state (and poll briefly if SSE dropped early)
+    let state: any;
+    while (true) {
+      const pollResp = await fetch(`/api/agent/runs/${runId}`);
+      state = await pollResp.json();
+      if (state.elapsed_s !== undefined) ui.timerEl.textContent = `${Number(state.elapsed_s).toFixed(1)}s`;
+      if (state.status !== 'running') break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+
+    ui.card.classList.remove('msg-live');
+    ui.header.classList.add('hidden');
+    ui.codeEl.classList.add('hidden');
+    ui.reasoningEl.classList.add('hidden');
+
+    if (Array.isArray(state.steps) && state.steps.length > 0) {
+      renderStepsInto(ui.stepsEl, state.steps);
+      const nCode = state.steps.filter((s: any) => s.code).length;
+      ui.detailsSummary.textContent = `Behind the scenes · ${state.steps.length} turn${state.steps.length === 1 ? '' : 's'}${nCode ? ` · ${nCode} script${nCode === 1 ? '' : 's'}` : ''}`;
+      ui.details.open = false;
+    } else {
+      ui.details.classList.add('hidden');
+    }
+
+    if (state.status === 'completed') {
+      if (state.ply_b64) {
+        loadPlyBytes(
+          base64ToBytes(state.ply_b64),
+          `Updated by ${model} in ${state.elapsed_s}s`,
+          true,
+        );
       }
+      const cleanReply = stripCodeBlocks(state.reply || '');
+      ui.summaryEl.textContent = cleanReply || 'Updated mesh in viewport.';
+      ui.summaryEl.classList.remove('hidden');
+      const toolsTag = activeTools.length > 0 ? `${activeTools.length} tools` : 'base Python+uv';
+      ui.metaEl.textContent = `${model} · ${toolsTag} · ${state.elapsed_s}s · ${state.stats?.vertices?.toLocaleString() ?? '?'} verts`;
+      ui.metaEl.classList.remove('hidden');
+    } else {
+      ui.card.classList.remove('msg-ok');
+      ui.card.classList.add('msg-err');
+      ui.summaryEl.textContent = state.error || 'Agent run failed';
+      ui.summaryEl.classList.remove('hidden');
+      ui.details.open = true;
+      setStatus(`Agent failed: ${state.error || 'unknown error'}`);
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    liveCard.classList.remove('msg-ok');
-    liveCard.classList.add('msg-err');
-    liveCard.firstElementChild!.textContent = msg;
+    ui.card.classList.remove('msg-ok', 'msg-live');
+    ui.card.classList.add('msg-err');
+    ui.header.classList.add('hidden');
+    ui.summaryEl.textContent = msg;
+    ui.summaryEl.classList.remove('hidden');
     setStatus(`Error: ${msg}`);
   } finally {
     busy = false;
@@ -408,20 +673,70 @@ async function runPrompt(prompt: string) {
   }
 }
 
+function submitPrompt() {
+  const input = $<HTMLTextAreaElement>('prompt-input');
+  const val = input.value.trim();
+  if (!val || busy) return;
+  input.value = '';
+  input.blur();
+  void runPrompt(val);
+}
+
 $('chat-form').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  const input = $<HTMLTextAreaElement>('prompt-input');
-  const val = input.value;
-  input.value = '';
-  void runPrompt(val);
+  submitPrompt();
+});
+
+// On mobile Safari/Chrome, tapping Send while the textarea is focused can trigger blur/keyboard
+// resize and swallow the subsequent click event; preventing default on pointerdown keeps the tap solid.
+$('btn-send').addEventListener('pointerdown', (ev) => {
+  if (ev.pointerType === 'touch') {
+    ev.preventDefault();
+    submitPrompt();
+  }
+});
+
+$('btn-send').addEventListener('click', (ev) => {
+  ev.preventDefault();
+  submitPrompt();
 });
 
 $<HTMLTextAreaElement>('prompt-input').addEventListener('keydown', (ev) => {
-  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+  if (ev.isComposing) return;
+  if (ev.key === 'Enter' && (!ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
     ev.preventDefault();
-    $('chat-form').dispatchEvent(new Event('submit'));
+    submitPrompt();
   }
 });
+
+// ---- Mobile layout tabs & visual viewport height sync ----
+const isMobileLayout = () => window.matchMedia('(max-width: 820px)').matches;
+if (isMobileLayout()) {
+  ($<HTMLDetailsElement>('agent-settings')).open = false;
+}
+
+for (const tab of $('mobile-tabs').querySelectorAll<HTMLButtonElement>('.mobile-tab')) {
+  tab.addEventListener('click', () => {
+    const view = tab.dataset.view || 'split';
+    $('workspace').dataset.mobileView = view;
+    for (const other of $('mobile-tabs').querySelectorAll<HTMLButtonElement>('.mobile-tab')) {
+      other.setAttribute('aria-selected', String(other === tab));
+    }
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  });
+}
+
+if (window.visualViewport) {
+  const syncViewportHeight = () => {
+    if (!isMobileLayout()) {
+      document.documentElement.style.removeProperty('--app-height');
+      return;
+    }
+    document.documentElement.style.setProperty('--app-height', `${Math.round(window.visualViewport!.height)}px`);
+  };
+  window.visualViewport.addEventListener('resize', syncViewportHeight);
+  syncViewportHeight();
+}
 
 // ---- Bootstrap presets & models ----
 function renderChips(presetId: string) {
@@ -447,23 +762,210 @@ async function loadPreset(id: string) {
   renderChips(id);
 }
 
-let ollamaModels: string[] = ['bonsai-2:27b', 'bonsai-2:9b'];
-let defaultOpenRouter = 'google/gemini-4-neon';
+type ToolDef = { id: string; name: string; description: string; default: boolean };
 
-function populateModels() {
-  const prov = $<HTMLSelectElement>('provider-select').value;
-  const sel = $<HTMLSelectElement>('model-select');
-  sel.innerHTML = '';
-  const list = prov === 'ollama' ? ollamaModels : [defaultOpenRouter, 'anthropic/claude-sonnet-4'];
-  for (const m of list) {
-    const opt = document.createElement('option');
-    opt.value = m;
-    opt.textContent = m;
-    sel.append(opt);
+let availableTools: ToolDef[] = [
+  { id: 'mesh_builder', name: 'MeshBuilder', description: 'Curved & architectural primitives with +Z-up to +Y-up GLB export.', default: true },
+  { id: 'edit_ops', name: 'Edit Ops', description: 'from_glb, delete_box, transform_box, duplicate_box.', default: true },
+  { id: 'scene_inspect', name: 'Scene Inspector', description: 'Pre-computed component & point-cloud JSON report + slice_clusters.', default: true },
+  { id: 'fastpass', name: 'Fast Pass', description: 'Deterministic <1s room scan reconstruction.', default: true },
+  { id: 'vision', name: 'Vision Feedback', description: '2x2 orthographic preview PNGs for multimodal models.', default: false },
+];
+
+const TOOLS_STORAGE = 'brush_studio_enabled_tools';
+const enabledTools = new Set<string>();
+
+function loadSavedTools() {
+  enabledTools.clear();
+  try {
+    const raw = localStorage.getItem(TOOLS_STORAGE);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const valid = new Set(availableTools.map((t) => t.id));
+        for (const id of parsed) if (valid.has(id)) enabledTools.add(id);
+        return;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  for (const t of availableTools) if (t.default) enabledTools.add(t.id);
+}
+
+function saveTools() {
+  try {
+    localStorage.setItem(TOOLS_STORAGE, JSON.stringify(Array.from(enabledTools)));
+  } catch {
+    // ignore storage errors
   }
 }
 
-$('provider-select').addEventListener('change', populateModels);
+let runMode: 'agent' | 'gen3d' = 'agent';
+
+function setRunMode(mode: 'agent' | 'gen3d') {
+  runMode = mode;
+  for (const btn of $('mode-switch').querySelectorAll<HTMLButtonElement>('.mode-btn')) {
+    btn.setAttribute('aria-selected', String(btn.dataset.mode === mode));
+  }
+  $('agent-llm-panel').classList.toggle('hidden', mode === 'gen3d');
+  $('gen3d-panel').classList.toggle('hidden', mode !== 'gen3d');
+  $('btn-send').textContent = mode === 'gen3d' ? 'Generate 3D' : 'Run Agent';
+  $<HTMLTextAreaElement>('prompt-input').placeholder =
+    mode === 'gen3d'
+      ? 'Describe a 3D object (e.g. realistic oak tree with spreading branches and leafy canopy)…'
+      : 'Describe any edit, cleanup, or 3D object to build…';
+  updateAgentSummaryBadge();
+}
+
+for (const btn of $('mode-switch').querySelectorAll<HTMLButtonElement>('.mode-btn')) {
+  btn.addEventListener('click', () => setRunMode((btn.dataset.mode as 'agent' | 'gen3d') || 'agent'));
+}
+
+function updateAgentSummaryBadge() {
+  const badge = $('agent-summary-badge');
+  if (runMode === 'gen3d') {
+    badge.textContent = '3D Gen · Hunyuan3D-2mini';
+    return;
+  }
+  const modelVal = $<HTMLInputElement>('model-input').value.trim();
+  const shortModel = modelVal ? modelVal.split('/').pop() || modelVal : $<HTMLSelectElement>('provider-select').value;
+  const toolsPart = enabledTools.size > 0 ? `${enabledTools.size} tools` : 'base';
+  badge.textContent = `${shortModel} · ${toolsPart}`;
+}
+
+function renderToolPills() {
+  const container = $('tool-pills');
+  container.innerHTML = '';
+
+  const basePill = document.createElement('span');
+  basePill.className = 'tool-pill tool-pill-base';
+  basePill.textContent = 'Python + uv';
+  basePill.title = 'Always available: base Python environment with numpy, trimesh, PIL, and arbitrary PyPI packages via uv (PEP 723 # /// script)';
+  container.append(basePill);
+
+  for (const t of availableTools) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tool-pill';
+    btn.textContent = t.name;
+    btn.title = t.description;
+    btn.setAttribute('aria-pressed', String(enabledTools.has(t.id)));
+    btn.addEventListener('click', () => {
+      if (enabledTools.has(t.id)) enabledTools.delete(t.id);
+      else enabledTools.add(t.id);
+      btn.setAttribute('aria-pressed', String(enabledTools.has(t.id)));
+      saveTools();
+      updateAgentSummaryBadge();
+    });
+    container.append(btn);
+  }
+  updateAgentSummaryBadge();
+}
+
+$('btn-tools-base').addEventListener('click', () => {
+  enabledTools.clear();
+  saveTools();
+  renderToolPills();
+});
+
+$('btn-tools-all').addEventListener('click', () => {
+  for (const t of availableTools) enabledTools.add(t.id);
+  saveTools();
+  renderToolPills();
+});
+
+loadSavedTools();
+renderToolPills();
+
+let ollamaModels: string[] = ['bonsai-2:27b', 'bonsai-2:9b'];
+let defaultOpenRouter = 'anthropic/claude-sonnet-4';
+let serverHasOpenRouterKey = false;
+
+const OPENROUTER_SUGGESTIONS = [
+  'anthropic/claude-sonnet-4',
+  'google/gemini-2.5-pro',
+  'google/gemini-2.5-flash',
+  'openai/gpt-4.1',
+  'qwen/qwen3-coder',
+  'deepseek/deepseek-chat-v3-0324',
+];
+
+const OPENROUTER_KEY_STORAGE = 'brush_studio_openrouter_key';
+
+const keyInput = $<HTMLInputElement>('openrouter-key-input');
+try {
+  const savedKey = localStorage.getItem(OPENROUTER_KEY_STORAGE);
+  if (savedKey) keyInput.value = savedKey;
+} catch {
+  // ignore storage errors
+}
+
+keyInput.addEventListener('input', () => {
+  try {
+    const val = keyInput.value.trim();
+    if (val) localStorage.setItem(OPENROUTER_KEY_STORAGE, val);
+    else localStorage.removeItem(OPENROUTER_KEY_STORAGE);
+  } catch {
+    // ignore storage errors
+  }
+});
+
+$('btn-toggle-key').addEventListener('click', () => {
+  const showing = keyInput.type === 'text';
+  keyInput.type = showing ? 'password' : 'text';
+  $('btn-toggle-key').textContent = showing ? 'Show' : 'Hide';
+});
+
+function populateModels(resetEffort = false) {
+  const prov = $<HTMLSelectElement>('provider-select').value;
+  const datalist = $('model-suggestions');
+  const modelInput = $<HTMLInputElement>('model-input');
+  datalist.innerHTML = '';
+
+  const openRouterList = Array.from(new Set([defaultOpenRouter, ...OPENROUTER_SUGGESTIONS]));
+  const list = prov === 'ollama' ? ollamaModels : openRouterList;
+  for (const m of list) {
+    const opt = document.createElement('option');
+    opt.value = m;
+    datalist.append(opt);
+  }
+
+  let savedModel = '';
+  try {
+    savedModel = localStorage.getItem(`brush_studio_model_${prov}`) || '';
+  } catch {
+    savedModel = '';
+  }
+  modelInput.value = savedModel || list[0] || '';
+  modelInput.placeholder =
+    prov === 'ollama' ? 'Ollama model (e.g. bonsai-2:27b)' : 'OpenRouter model (e.g. anthropic/claude-sonnet-4)';
+
+  const isOpenRouter = prov === 'openrouter';
+  $('openrouter-key-row').classList.toggle('hidden', !isOpenRouter);
+  keyInput.placeholder = serverHasOpenRouterKey
+    ? 'Using server env key (paste to override)'
+    : 'sk-or-v1-… OpenRouter API key';
+
+  if (resetEffort) {
+    $<HTMLSelectElement>('effort-select').value = isOpenRouter ? 'default' : 'none';
+  }
+  updateAgentSummaryBadge();
+}
+
+$<HTMLInputElement>('model-input').addEventListener('change', () => {
+  const prov = $<HTMLSelectElement>('provider-select').value;
+  const val = $<HTMLInputElement>('model-input').value.trim();
+  updateAgentSummaryBadge();
+  if (!val) return;
+  try {
+    localStorage.setItem(`brush_studio_model_${prov}`, val);
+  } catch {
+    // ignore storage errors
+  }
+});
+
+$('provider-select').addEventListener('change', () => populateModels(true));
 
 async function bootstrap() {
   try {
@@ -475,7 +977,18 @@ async function bootstrap() {
       ollamaModels.sort((a, b) => (a === 'bonsai-2:27b' ? -1 : b === 'bonsai-2:27b' ? 1 : a.localeCompare(b)));
     }
     if (health.default_openrouter_model) defaultOpenRouter = health.default_openrouter_model;
-    populateModels();
+    serverHasOpenRouterKey = Boolean(health.has_openrouter_key);
+    if (Array.isArray(health.available_tools) && health.available_tools.length > 0) {
+      availableTools = health.available_tools;
+      loadSavedTools();
+      renderToolPills();
+    }
+    if (health.gen3d) {
+      $('gen3d-status').textContent = health.gen3d.ready
+        ? `${health.gen3d.detail} · auto-unloads Ollama VRAM`
+        : `${health.gen3d.detail} Run: ${health.gen3d.setup_hint}`;
+    }
+    populateModels(false);
 
     const { presets } = await presetsResp.json();
     const sel = $<HTMLSelectElement>('preset-select');

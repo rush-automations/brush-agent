@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Brush Studio — Agent Demo</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -35,7 +35,13 @@
         </div>
       </header>
 
-      <main class="workspace">
+      <div class="mobile-tabs" id="mobile-tabs" role="tablist" aria-label="Layout mode">
+        <button type="button" class="mobile-tab" data-view="split" aria-selected="true">Split</button>
+        <button type="button" class="mobile-tab" data-view="viewport" aria-selected="false">3D View</button>
+        <button type="button" class="mobile-tab" data-view="agent" aria-selected="false">Agent</button>
+      </div>
+
+      <main class="workspace" id="workspace" data-mobile-view="split">
         <section class="viewport-pane">
           <div id="viewport" class="viewport"></div>
 
@@ -60,18 +66,70 @@
 
         <aside class="agent-pane">
           <div class="agent-header">
-            <div class="agent-title">Brush Agent</div>
-            <div class="agent-controls">
-              <select id="provider-select" title="Model provider">
-                <option value="ollama">Ollama (Local GPU)</option>
-                <option value="openrouter">OpenRouter</option>
-              </select>
-              <select id="model-select" title="Model"></select>
-              <select id="effort-select" title="Reasoning effort">
-                <option value="none">Thinking: Off (Fast)</option>
-                <option value="low">Thinking: Low</option>
-              </select>
-            </div>
+            <details class="agent-settings" id="agent-settings" open>
+              <summary class="agent-settings-summary">
+                <span class="agent-title">Brush Agent</span>
+                <span class="agent-summary-badge" id="agent-summary-badge">Ollama</span>
+              </summary>
+              <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Execution mode">
+                <button type="button" class="mode-btn" data-mode="agent" aria-selected="true">LLM Agent</button>
+                <button type="button" class="mode-btn" data-mode="gen3d" aria-selected="false">3D Gen Only</button>
+              </div>
+
+              <div class="gen3d-panel hidden" id="gen3d-panel">
+                <div class="gen3d-status" id="gen3d-status">Hunyuan3D-2mini · auto-unloads Ollama VRAM</div>
+                <label class="gen3d-height">
+                  <span>Height (m)</span>
+                  <input id="gen3d-height" type="number" step="0.1" min="0.1" max="20" placeholder="auto" />
+                </label>
+              </div>
+
+              <div id="agent-llm-panel">
+                <div class="agent-controls">
+                <select id="provider-select" title="Model provider">
+                  <option value="ollama">Ollama (Local GPU)</option>
+                  <option value="openrouter">OpenRouter</option>
+                </select>
+                <input
+                  id="model-input"
+                  type="text"
+                  list="model-suggestions"
+                  placeholder="Model ID (e.g. bonsai-2:27b)"
+                  autocomplete="off"
+                  spellcheck="false"
+                  title="Model ID (type any model or pick a suggestion)"
+                />
+                <datalist id="model-suggestions"></datalist>
+                <select id="effort-select" title="Reasoning effort">
+                  <option value="none">Thinking: Off (Fast)</option>
+                  <option value="default">Thinking: Default</option>
+                  <option value="low">Thinking: Low</option>
+                </select>
+                <div class="api-key-row hidden" id="openrouter-key-row">
+                  <input
+                    id="openrouter-key-input"
+                    type="password"
+                    placeholder="sk-or-v1-… OpenRouter API key"
+                    autocomplete="off"
+                    spellcheck="false"
+                    title="Stored locally in this browser and sent only to your local Studio server"
+                  />
+                  <button type="button" class="btn btn-icon" id="btn-toggle-key" title="Show or hide key">Show</button>
+                </div>
+              </div>
+
+              <div class="tools-picker">
+                <div class="tools-header">
+                  <span class="tools-label">Harness Tools</span>
+                  <div class="tools-actions">
+                    <button type="button" class="link-btn" id="btn-tools-base" title="Disable all custom tools (base Python + uv only)">Base only</button>
+                    <button type="button" class="link-btn" id="btn-tools-all" title="Enable all custom brush_agent tools">All</button>
+                  </div>
+                </div>
+                <div class="tool-pills" id="tool-pills"></div>
+              </div>
+              </div>
+            </details>
           </div>
 
           <div class="chips" id="prompt-chips"></div>
@@ -85,11 +143,12 @@
           <form class="composer" id="chat-form">
             <textarea
               id="prompt-input"
-              rows="3"
-              placeholder="e.g. Remove the floating clutter cubes and add a warm oak dining table in the center…"
+              rows="2"
+              enterkeyhint="send"
+              placeholder="Describe any edit, cleanup, or 3D object to build…"
             ></textarea>
             <div class="composer-footer">
-              <span class="hint">Ctrl + Enter to run</span>
+              <span class="hint">Enter to send · Shift+Enter newline</span>
               <button type="submit" class="btn btn-primary" id="btn-send">Run Agent</button>
             </div>
           </form>

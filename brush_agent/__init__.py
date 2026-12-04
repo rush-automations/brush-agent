@@ -22,10 +22,26 @@ from __future__ import annotations
 
 import importlib
 
-from . import bench, fastpass
+from . import bench, fastpass, gen3d, modifiers, visual_bench
 from .bench import BenchReport, BenchTask, TaskScore, run_benchmark, score_glb
 from .builder import MAT, MeshBuilder, scale, srgb
 from .frame import RoomFrame
+from .modifiers import (
+    sdf_box,
+    sdf_capsule,
+    sdf_smooth_intersect,
+    sdf_smooth_subtract,
+    sdf_smooth_union,
+    sdf_sphere,
+    sdf_torus,
+)
+from .gen3d import (
+    Gen3DConfig,
+    bake_glb_to_brush_vertex_colors,
+    gen3d_status,
+    generate_3d_asset,
+    unload_ollama_models,
+)
 from .glb import (
     GLBMesh,
     glb_to_ply_bytes,

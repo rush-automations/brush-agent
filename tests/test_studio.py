@@ -44,6 +44,8 @@ def test_studio_server_endpoints(tmp_path: Path):
         # 2. Health & presets
         health = json.loads(opener.open(f"{base}/api/health", timeout=5).read().decode("utf-8"))
         assert health["ok"] is True
+        tool_ids = {t["id"] for t in health["available_tools"]}
+        assert {"mesh_builder", "edit_ops", "scene_inspect", "fastpass", "vision"} <= tool_ids
 
         presets = json.loads(opener.open(f"{base}/api/presets", timeout=5).read().decode("utf-8"))
         assert len(presets["presets"]) >= 4
@@ -76,3 +78,22 @@ def test_studio_server_endpoints(tmp_path: Path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_modular_tool_prompts():
+    from brush_agent.native_harness import build_native_system_prompt
+
+    base_prompt = build_native_system_prompt(set())
+    assert "uv" in base_prompt and "# /// script" in base_prompt
+    assert "brush_agent" not in base_prompt
+
+    builder_only = build_native_system_prompt({"mesh_builder"})
+    assert "MeshBuilder()" in builder_only
+    assert "rounded_box" in builder_only
+    assert "delete_box" not in builder_only
+    assert "fastpass" not in builder_only
+
+    full = build_native_system_prompt({"mesh_builder", "edit_ops", "scene_inspect", "fastpass"})
+    assert "delete_box" in full
+    assert "slice_clusters" in full
+    assert "fastpass.run_glb" in full

@@ -143,6 +143,38 @@ class MeshBuilder:
             v += np.asarray(offset, dtype=np.float64).reshape(1, 3)
         return self._add_chunk(v, np.asarray(faces, dtype=np.int32).reshape(-1, 3), color, mat)
 
+    def add_glb(
+        self,
+        path: str | Path,
+        *,
+        offset: Sequence[float] = (0.0, 0.0, 0.0),
+        rotate_z_deg: float = 0.0,
+        scale_xyz: float | Sequence[float] = 1.0,
+        ground_z: float | None = None,
+        mat: str = "matte",
+    ) -> int:
+        """Merge an external GLB asset (e.g. from ``generate_3d_asset``) into this builder in Z-up meters."""
+        from .glb import read_glb
+
+        mesh = read_glb(path, to_z_up=True)
+        v = mesh.vertices.copy()
+        if len(v) == 0 or len(mesh.faces) == 0:
+            return 0
+        if isinstance(scale_xyz, (int, float)):
+            v *= float(scale_xyz)
+        else:
+            v *= np.asarray(scale_xyz, dtype=np.float64).reshape(1, 3)
+        if abs(rotate_z_deg) > 1e-6:
+            th = math.radians(rotate_z_deg)
+            c, s = math.cos(th), math.sin(th)
+            x, y = v[:, 0].copy(), v[:, 1].copy()
+            v[:, 0] = c * x - s * y
+            v[:, 1] = s * x + c * y
+        if ground_z is not None:
+            v[:, 2] += float(ground_z) - float(v[:, 2].min())
+        v += np.asarray(offset, dtype=np.float64).reshape(1, 3)
+        return self._add_chunk(v, mesh.faces, mesh.colors, mat)
+
     def add_build123d(
         self,
         shape: Any,
@@ -950,6 +982,190 @@ class MeshBuilder:
         ensure_materials(me)
         me.update()
         return dict(verts=len(me.vertices), faces=len(me.polygons))
+
+    # ------------------------------------------------------------ geometry modifiers & SDF sculpting
+    def _replace_arrays(self, verts: np.ndarray, faces: np.ndarray, cols: np.ndarray, mats: np.ndarray | None = None) -> None:
+        self._verts = [verts] if len(verts) else []
+        self._faces = [faces] if len(faces) else []
+        self._colors = [cols] if len(cols) else []
+        if mats is None:
+            mats = np.zeros(len(faces), dtype=np.int32)
+        self._mats = [mats] if len(faces) else []
+        self._n_verts = len(verts)
+
+    def deform_region(
+        self,
+        center: Sequence[float],
+        radius: float,
+        *,
+        translate: Sequence[float] = (0.0, 0.0, 0.0),
+        scale_xyz: Sequence[float] = (1.0, 1.0, 1.0),
+        rotate_deg: Sequence[float] = (0.0, 0.0, 0.0),
+        falloff: str = "smooth",
+    ) -> int:
+        """Blender-style proportional soft-deformation around ``center`` within ``radius``."""
+        from .modifiers import apply_proportional_deform
+
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        new_v = apply_proportional_deform(
+            verts,
+            center,
+            radius,
+            translate=translate,
+            scale_xyz=scale_xyz,
+            rotate_deg=rotate_deg,
+            falloff=falloff,
+        )
+        self._replace_arrays(new_v, faces, cols, mats)
+        return len(new_v)
+
+    def bend(
+        self,
+        angle_deg: float,
+        *,
+        axis: str = "z",
+        bend_dir: str = "x",
+        z_range: tuple[float, float] | None = None,
+    ) -> int:
+        """Smoothly bend the mesh (or height band) along ``axis`` toward ``bend_dir``."""
+        from .modifiers import apply_bend
+
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        self._replace_arrays(apply_bend(verts, angle_deg, axis=axis, bend_dir=bend_dir, z_range=z_range), faces, cols, mats)
+        return len(verts)
+
+    def taper(
+        self,
+        scale_bottom: float = 1.0,
+        scale_top: float = 0.6,
+        *,
+        axis: str = "z",
+        z_range: tuple[float, float] | None = None,
+    ) -> int:
+        """Smoothly taper cross-section width along ``axis``."""
+        from .modifiers import apply_taper
+
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        self._replace_arrays(apply_taper(verts, scale_bottom, scale_top, axis=axis, z_range=z_range), faces, cols, mats)
+        return len(verts)
+
+    def twist(
+        self,
+        angle_deg: float,
+        *,
+        axis: str = "z",
+        z_range: tuple[float, float] | None = None,
+    ) -> int:
+        """Smoothly twist the mesh around ``axis``."""
+        from .modifiers import apply_twist
+
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        self._replace_arrays(apply_twist(verts, angle_deg, axis=axis, z_range=z_range), faces, cols, mats)
+        return len(verts)
+
+    def subdivide_smooth(
+        self,
+        *,
+        iterations: int = 1,
+        taubin_steps: int = 3,
+        lam: float = 0.45,
+        mu: float = -0.48,
+    ) -> int:
+        """Subdivide triangles and apply volume-preserving Taubin smoothing."""
+        from .modifiers import subdivide_midpoint, taubin_smooth
+
+        verts, faces, cols, _ = self._compact()
+        if len(verts) == 0 or len(faces) == 0:
+            return 0
+        if iterations > 0:
+            verts, faces, cols = subdivide_midpoint(verts, faces, cols, iterations=iterations)
+        if taubin_steps > 0:
+            verts = taubin_smooth(verts, faces, steps=taubin_steps, lam=lam, mu=mu)
+        self._replace_arrays(verts, faces, cols)
+        return len(faces)
+
+    def recolor_region(
+        self,
+        color: Color,
+        *,
+        center: Sequence[float] | None = None,
+        radius: float | None = None,
+        z_range: tuple[float, float] | None = None,
+        box: Sequence[float] | None = None,
+        strength: float = 1.0,
+        falloff: str = "smooth",
+    ) -> int:
+        """Smoothly recolor or tint vertices inside a radial sphere, height band, or box."""
+        from .modifiers import _falloff_weights
+
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0:
+            return 0
+        target = np.asarray(color, dtype=np.float64)[:3].reshape(1, 3)
+        w = np.ones(len(verts), dtype=np.float64)
+        if center is not None and radius is not None:
+            dist = np.linalg.norm(verts - np.asarray(center, dtype=np.float64).reshape(1, 3), axis=1)
+            w *= _falloff_weights(dist, radius, falloff=falloff)
+        if z_range is not None:
+            z0, z1 = float(z_range[0]), float(z_range[1])
+            w *= ((verts[:, 2] >= z0) & (verts[:, 2] <= z1)).astype(np.float64)
+        if box is not None:
+            x0, y0, z0, x1, y1, z1 = [float(b) for b in box]
+            inside = (
+                (verts[:, 0] >= x0) & (verts[:, 0] <= x1)
+                & (verts[:, 1] >= y0) & (verts[:, 1] <= y1)
+                & (verts[:, 2] >= z0) & (verts[:, 2] <= z1)
+            )
+            w *= inside.astype(np.float64)
+        w = np.clip(w * float(strength), 0.0, 1.0)
+        new_cols = cols * (1.0 - w[:, None]) + target * w[:, None]
+        self._replace_arrays(verts, faces, new_cols, mats)
+        return int((w > 1e-4).sum())
+
+    def mirror(self, axis: str = "x", *, merge: bool = True) -> int:
+        """Mirror the mesh across the X, Y, or Z=0 plane (optionally merging with the original)."""
+        verts, faces, cols, mats = self._compact()
+        if len(verts) == 0 or len(faces) == 0:
+            return 0
+        ia = {"x": 0, "y": 1, "z": 2}[axis.lower()]
+        mv = verts.copy()
+        mv[:, ia] *= -1.0
+        mf = faces[:, [0, 2, 1]].copy()  # flip winding to preserve outward normals
+        if merge:
+            nv = np.vstack([verts, mv])
+            nf = np.vstack([faces, mf + len(verts)])
+            nc = np.vstack([cols, cols])
+            nm = np.concatenate([mats, mats])
+            self._replace_arrays(nv, nf, nc, nm)
+            return len(nf)
+        self._replace_arrays(mv, mf, cols, mats)
+        return len(mf)
+
+    def sdf_sculpt(
+        self,
+        sdf_fn,
+        bounds_min: Sequence[float],
+        bounds_max: Sequence[float],
+        color: Color = (0.7, 0.7, 0.7),
+        *,
+        resolution: int = 44,
+        mat: str = "matte",
+    ) -> int:
+        """Extract a smooth organic mesh from a vectorized SDF ``sdf_fn(pts_Nx3) -> dist_N``."""
+        from .modifiers import extract_sdf_mesh
+
+        verts, faces = extract_sdf_mesh(sdf_fn, bounds_min, bounds_max, resolution=resolution)
+        if len(verts) == 0 or len(faces) == 0:
+            return 0
+        return self._add_chunk(verts, faces, color, mat)
 
 
 def ensure_materials(me) -> None:
