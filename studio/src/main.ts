@@ -4,27 +4,6 @@ import './style.css';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const PROMPT_SUGGESTIONS: Record<string, string[]> = {
-  empty_room: [
-    'Add a warm oak dining table centered in the room',
-    'Add vertical wood acoustic slats along the back wall',
-    'Add an L-shaped corner desk with a dark monitor',
-  ],
-  cluttered_room: [
-    'Remove the three floating colored clutter cubes and keep the floor and back wall',
-    'Remove the clutter cubes and place a centered coffee table',
-  ],
-  noisy_scan: [
-    'Clean up this noisy rotated scan into a crisp aligned room',
-    'Clean up the scan and place a dark walnut coffee table in the center of the room',
-  ],
-  unit_cube: [
-    'Replace the cube with a 3-tier concentric cylindrical stone planter',
-    'Replace the cube with an ergonomic office chair with 5-star base and armrests',
-    'Scale the cube down to 0.45m tall and duplicate it into two warm wood side tables 3m apart',
-  ],
-};
-
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = '';
   const chunk = 0x8000;
@@ -738,20 +717,6 @@ if (window.visualViewport) {
   syncViewportHeight();
 }
 
-// ---- Bootstrap presets & models ----
-function renderChips(presetId: string) {
-  const chips = $('prompt-chips');
-  chips.innerHTML = '';
-  for (const text of PROMPT_SUGGESTIONS[presetId] || PROMPT_SUGGESTIONS.empty_room) {
-    const btn = Object.assign(document.createElement('button'), { className: 'chip', textContent: text });
-    btn.addEventListener('click', () => {
-      $<HTMLTextAreaElement>('prompt-input').value = text;
-      void runPrompt(text);
-    });
-    chips.append(btn);
-  }
-}
-
 async function loadPreset(id: string) {
   setStatus(`Loading preset ${id}…`);
   const resp = await fetch(`/api/presets/${id}.ply`);
@@ -759,7 +724,6 @@ async function loadPreset(id: string) {
   snapshotStack.length = 0;
   redoSnapshots.length = 0;
   loadPlyBytes(ply, `Loaded preset: ${id}`, false);
-  renderChips(id);
 }
 
 type ToolDef = { id: string; name: string; description: string; default: boolean };
