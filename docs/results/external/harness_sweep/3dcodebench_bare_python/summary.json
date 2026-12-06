@@ -1,0 +1,59 @@
+{
+  "benchmark": "3dcodebench",
+  "config": "bare_python",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [],
+  "vision": false,
+  "mean_score": 17.77,
+  "total_elapsed_s": 840.71,
+  "tasks": [
+    {
+      "task_id": "3dcodebench_coffeetable",
+      "category": "3dcodebench_official",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 375.5726218999989,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Agent finished without writing a valid output.glb"
+    },
+    {
+      "task_id": "3dcodebench_simpledesk",
+      "category": "3dcodebench_official",
+      "valid": true,
+      "score": 53.31,
+      "surface_f1": 0.4786,
+      "precision": 0.4196,
+      "recall": 0.557,
+      "chamfer_m": 0.15627,
+      "bbox_iou": 0.3835,
+      "color_score": 1.0,
+      "elapsed_s": 89.09,
+      "pred_vertices": 48,
+      "pred_faces": 72,
+      "error": null
+    },
+    {
+      "task_id": "3dcodebench_largeshelf",
+      "category": "3dcodebench_official",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 375.0859330999956,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Agent finished without writing a valid output.glb"
+    }
+  ]
+}

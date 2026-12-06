@@ -1,0 +1,65 @@
+{
+  "benchmark": "meshcoder",
+  "config": "full_modifiers",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [
+    "mesh_builder",
+    "edit_ops",
+    "modifiers",
+    "scene_inspect",
+    "fastpass"
+  ],
+  "vision": false,
+  "mean_score": 84.84,
+  "total_elapsed_s": 136.6,
+  "tasks": [
+    {
+      "task_id": "meshcoder_desklamp",
+      "category": "meshcoder_protocol",
+      "valid": true,
+      "score": 96.56,
+      "surface_f1": 0.9885,
+      "precision": 0.9994,
+      "recall": 0.9778,
+      "chamfer_m": 0.02582,
+      "bbox_iou": 0.9251,
+      "color_score": 0.9417,
+      "elapsed_s": 60.22,
+      "pred_vertices": 64,
+      "pred_faces": 116,
+      "error": null
+    },
+    {
+      "task_id": "meshcoder_largeshelf",
+      "category": "meshcoder_protocol",
+      "valid": true,
+      "score": 87.86,
+      "surface_f1": 0.873,
+      "precision": 0.8414,
+      "recall": 0.907,
+      "chamfer_m": 0.04017,
+      "bbox_iou": 0.9775,
+      "color_score": 0.7366,
+      "elapsed_s": 28.8,
+      "pred_vertices": 56,
+      "pred_faces": 84,
+      "error": null
+    },
+    {
+      "task_id": "meshcoder_sofa",
+      "category": "meshcoder_protocol",
+      "valid": true,
+      "score": 70.1,
+      "surface_f1": 0.6195,
+      "precision": 0.5466,
+      "recall": 0.7148,
+      "chamfer_m": 0.108,
+      "bbox_iou": 0.9125,
+      "color_score": 0.6748,
+      "elapsed_s": 45.35,
+      "pred_vertices": 5960,
+      "pred_faces": 9456,
+      "error": null
+    }
+  ]
+}

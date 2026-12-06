@@ -1,0 +1,63 @@
+{
+  "benchmark": "meshcoder",
+  "config": "lean_native",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [
+    "mesh_builder",
+    "edit_ops",
+    "scene_inspect"
+  ],
+  "vision": false,
+  "mean_score": 55.03,
+  "total_elapsed_s": 154.86,
+  "tasks": [
+    {
+      "task_id": "meshcoder_desklamp",
+      "category": "meshcoder_protocol",
+      "valid": true,
+      "score": 95.39,
+      "surface_f1": 0.9884,
+      "precision": 0.9988,
+      "recall": 0.9782,
+      "chamfer_m": 0.02151,
+      "bbox_iou": 0.8453,
+      "color_score": 0.9972,
+      "elapsed_s": 31.09,
+      "pred_vertices": 1020,
+      "pred_faces": 1628,
+      "error": null
+    },
+    {
+      "task_id": "meshcoder_largeshelf",
+      "category": "meshcoder_protocol",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 61.13261240000429,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Script ran with exit 0 but did not write a valid ./output.glb"
+    },
+    {
+      "task_id": "meshcoder_sofa",
+      "category": "meshcoder_protocol",
+      "valid": true,
+      "score": 69.69,
+      "surface_f1": 0.611,
+      "precision": 0.5142,
+      "recall": 0.7528,
+      "chamfer_m": 0.10875,
+      "bbox_iou": 0.9125,
+      "color_score": 0.6809,
+      "elapsed_s": 59.82,
+      "pred_vertices": 5832,
+      "pred_faces": 9216,
+      "error": null
+    }
+  ]
+}

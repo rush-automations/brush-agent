@@ -1,0 +1,27 @@
+{
+  "suite": "brush-core",
+  "provider": "ollama",
+  "model": "bonsai-2-32k",
+  "mean_score": 0.0,
+  "pass_rate": 0.0,
+  "valid_rate": 0.0,
+  "total_elapsed_s": 262.55,
+  "tasks": [
+    {
+      "task_id": "blenderbench_side_tables",
+      "category": "blenderbench",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 262.55,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "OpenCode agent timed out after 180s"
+    }
+  ]
+}

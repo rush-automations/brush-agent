@@ -1,0 +1,59 @@
+{
+  "benchmark": "meshcoder",
+  "config": "bare_python",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [],
+  "vision": false,
+  "mean_score": 23.54,
+  "total_elapsed_s": 384.08,
+  "tasks": [
+    {
+      "task_id": "meshcoder_desklamp",
+      "category": "meshcoder_protocol",
+      "valid": true,
+      "score": 70.61,
+      "surface_f1": 0.7208,
+      "precision": 0.6012,
+      "recall": 0.8998,
+      "chamfer_m": 0.05314,
+      "bbox_iou": 0.4946,
+      "color_score": 1.0,
+      "elapsed_s": 244.03,
+      "pred_vertices": 134,
+      "pred_faces": 256,
+      "error": null
+    },
+    {
+      "task_id": "meshcoder_largeshelf",
+      "category": "meshcoder_protocol",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 71.83391769999434,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Traceback (most recent call last):\n  File \"C:\\Users\\Nathan\\AppData\\Local\\Temp\\brush-native-w23qjhx9\\step_5.py\", line 24, in <module>\n    y_min, y_max = ymin, y_max\n                         ^^^^^\nNameError: name 'y_max' is not defined. Did you mean: 'ymax'?"
+    },
+    {
+      "task_id": "meshcoder_sofa",
+      "category": "meshcoder_protocol",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 67.46180520000053,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "\u00d7 No solution found when resolving script dependencies:\n  \u2570\u2500\u25b6 Because trimesh was not found in the package registry and you require\n      trimesh, we can conclude that your requirements are unsatisfiable.\n\n      hint: An index URL (https://pypi.org/simple) returned a 403 Forbidden\n      error. This could indicate lack of valid authentication credentials, or\n      the package may not exist on this index."
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "benchmark": "3dcodebench",
+  "config": "lean_vision",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [
+    "mesh_builder",
+    "edit_ops",
+    "scene_inspect"
+  ],
+  "vision": true,
+  "mean_score": 36.84,
+  "total_elapsed_s": 269.74,
+  "tasks": [
+    {
+      "task_id": "3dcodebench_coffeetable",
+      "category": "3dcodebench_official",
+      "valid": true,
+      "score": 73.93,
+      "surface_f1": 0.834,
+      "precision": 0.7558,
+      "recall": 0.9302,
+      "chamfer_m": 0.05114,
+      "bbox_iou": 0.6264,
+      "color_score": 0.549,
+      "elapsed_s": 141.4,
+      "pred_vertices": 1132,
+      "pred_faces": 1780,
+      "error": null
+    },
+    {
+      "task_id": "3dcodebench_simpledesk",
+      "category": "3dcodebench_official",
+      "valid": true,
+      "score": 10.13,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": 0.49769,
+      "bbox_iou": 0.0794,
+      "color_score": 0.5432,
+      "elapsed_s": 92.56,
+      "pred_vertices": 48,
+      "pred_faces": 72,
+      "error": null
+    },
+    {
+      "task_id": "3dcodebench_largeshelf",
+      "category": "3dcodebench_official",
+      "valid": true,
+      "score": 26.46,
+      "surface_f1": 0.1859,
+      "precision": 0.344,
+      "recall": 0.1274,
+      "chamfer_m": 0.16281,
+      "bbox_iou": 0.2519,
+      "color_score": 0.6,
+      "elapsed_s": 34.03,
+      "pred_vertices": 7776,
+      "pred_faces": 12288,
+      "error": null
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "benchmark": "3dcodebench",
+  "config": "lean_native",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [
+    "mesh_builder",
+    "edit_ops",
+    "scene_inspect"
+  ],
+  "vision": false,
+  "mean_score": 27.66,
+  "total_elapsed_s": 159.17,
+  "tasks": [
+    {
+      "task_id": "3dcodebench_coffeetable",
+      "category": "3dcodebench_official",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 17.244209900003625,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "LLM request failed on turn 1: HTTP Error 500: Internal Server Error"
+    },
+    {
+      "task_id": "3dcodebench_simpledesk",
+      "category": "3dcodebench_official",
+      "valid": true,
+      "score": 46.01,
+      "surface_f1": 0.5202,
+      "precision": 0.5002,
+      "recall": 0.5418,
+      "chamfer_m": 0.16395,
+      "bbox_iou": 0.262,
+      "color_score": 0.55,
+      "elapsed_s": 120.55,
+      "pred_vertices": 48,
+      "pred_faces": 72,
+      "error": null
+    },
+    {
+      "task_id": "3dcodebench_largeshelf",
+      "category": "3dcodebench_official",
+      "valid": true,
+      "score": 36.97,
+      "surface_f1": 0.3482,
+      "precision": 0.4968,
+      "recall": 0.268,
+      "chamfer_m": 0.14124,
+      "bbox_iou": 0.2669,
+      "color_score": 0.6275,
+      "elapsed_s": 20.12,
+      "pred_vertices": 64,
+      "pred_faces": 96,
+      "error": null
+    }
+  ]
+}

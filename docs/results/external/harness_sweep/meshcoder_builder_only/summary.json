@@ -1,0 +1,61 @@
+{
+  "benchmark": "meshcoder",
+  "config": "builder_only",
+  "model": "bonsai-2:27b",
+  "enabled_tools": [
+    "mesh_builder"
+  ],
+  "vision": false,
+  "mean_score": 0.0,
+  "total_elapsed_s": 337.37,
+  "tasks": [
+    {
+      "task_id": "meshcoder_desklamp",
+      "category": "meshcoder_protocol",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 63.48984190000192,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Script ran with exit 0 but did not write a valid ./output.glb"
+    },
+    {
+      "task_id": "meshcoder_largeshelf",
+      "category": "meshcoder_protocol",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 49.05786249999801,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Script ran with exit 0 but did not write a valid ./output.glb"
+    },
+    {
+      "task_id": "meshcoder_sofa",
+      "category": "meshcoder_protocol",
+      "valid": false,
+      "score": 0.0,
+      "surface_f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "chamfer_m": Infinity,
+      "bbox_iou": 0.0,
+      "color_score": 0.0,
+      "elapsed_s": 224.82356599999912,
+      "pred_vertices": 0,
+      "pred_faces": 0,
+      "error": "Traceback (most recent call last):\n  File \"C:\\Users\\Nathan\\AppData\\Local\\Temp\\brush-native-2sejnnzp\\step_5.py\", line 38, in <module>\n    cx = float(pts[mask,0].mean())\n               ~~~^^^^^^^^\nIndexError: boolean index did not match indexed array along axis 1; size of axis is 8193 but size of corresponding boolean axis is 3"
+    }
+  ]
+}

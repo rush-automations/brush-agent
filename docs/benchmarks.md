@@ -60,9 +60,52 @@ brush-agent bench --suite brush-real --provider ollama --model bonsai-2:27b --ba
 
 ## External Benchmark Validation (`YipengGao/3DCode` & MeshCoder Protocol)
 
-Evaluated `ollama/bonsai-2:27b` (`native`, `reasoning_effort=none`, `t=0.0`) on 6 unseen official **3DCodeBench** objects (`ArmChair`, `CoffeeTable`, `SimpleDesk`, `DeskLamp`, `Sofa`, `LargeShelf`) with verbatim official prompts and dequantized `_geo.glb` ground truth:
+Evaluated 5 local Ollama models on an **NVIDIA GeForce RTX 4070 SUPER (12 GB VRAM, Driver `610.88`, Ollama `0.40.19`–`0.40.21`, Python `3.14.3`)** across 6 unseen official **3DCodeBench** objects (`ArmChair`, `CoffeeTable`, `SimpleDesk`, `DeskLamp`, `Sofa`, `LargeShelf`) with verbatim official prompts and dequantized `_geo.glb` ground truth:
 
-| External Suite | Before (`fastpass`-only scan assumption) | After (domain-agnostic `inspect_point_cloud` + `slice_clusters` + safe `obox`) | Valid Rate | Avg Time / Task |
-| :--- | :---: | :---: | :---: | :---: |
-| **MeshCoder protocol** (8,193-pt unstructured object clouds → GLB) | 3.2 / 100 (1/6 valid) | **91.5 / 100** (**6/6 pass**, mean Chamfer 0.0415 m) | **100% (6/6)** | **26.6 s** |
-| **3DCodeBench official** (verbatim text → GLB, raw unaligned) | 42.1 / 100 (5/6 valid) | **48.8 / 100** (~71% yaw-aligned F1@10cm) | **100% (6/6)** | **31.7 s** |
+| Model (Ollama, RTX 4070 SUPER) | Weight Size & Quant | MeshCoder (8,193-pt cloud, τ=0.08 m) | 3DCodeBench Official (text → GLB, τ=0.10 m) |
+| :--- | :---: | :---: | :---: |
+| **`bonsai-2:27b` (lean native, ~850 tok)** | **8.3 GB (1.58-bit)** | **91.5 / 100** (6/6 valid, 26.6 s/task) | **48.8 / 100** (6/6 valid, 31.7 s/task) |
+| `bonsai-2:27b` (expanded `+modifiers`, ~1,450 tok) | 8.3 GB (1.58-bit) | 84.8 / 100 (3-obj subset, 45.5 s/task) | 34.6 / 100 (5/6 valid, 91.7 s/task) |
+| `bonsai-2:27b` (OpenCode CLI, ~13,000 tok) | 8.3 GB (1.58-bit) | 0.0 / 100 (0/6 valid, 59.3 s/task) | 0.0 / 100 (0/6 valid, 42.6 s/task) |
+| `bonsai-2:9b` (`bonsai-2-32k`) | 3.2 GB (1.58-bit) | 61.1 / 100 (6/6 valid, 81.0 s/task) | 20.7 / 100 (4/6 valid, 82.6 s/task) |
+| `qwen2.5-coder:7b` | 4.7 GB (Q4_K_M) | 40.1 / 100 (4/6 valid, 30.9 s/task) | 21.5 / 100 (6/6 valid, 12.0 s/task) |
+| `qwen2.5-coder:14b` | 9.0 GB (Q4_K_M) | 29.8 / 100 (2/6 valid, 2× HTTP 500 OOM) | 30.0 / 100 (6/6 valid, 51.3 s/task) |
+| `mimo-v2.6:latest` | 6.6 GB | 0.0 / 100 (0/6 valid, 179.3 s/task) | 20.9 / 100 (3/6 valid, 113.0 s/task) |
+
+### Fixed-Model 5-Harness Ablation (`bonsai-2:27b`, 3-Object Subsets)
+
+| Harness Configuration | MeshCoder (`DeskLamp`, `LargeShelf`, `Sofa`) | 3DCodeBench (`CoffeeTable`, `SimpleDesk`, `LargeShelf`) |
+| :--- | :---: | :---: |
+| Bare Python (`trimesh`, 0 tools) | 23.5 / 100 (1/3 valid, 384 s) | 17.8 / 100 (1/3 valid, 841 s) |
+| `MeshBuilder` Only (no Turn-1 inspect) | 0.0 / 100 (0/3 valid, 337 s) | **48.3 / 100** (3/3 valid, **64 s**) |
+| Lean Native (`+scene_inspect`) | 55.0 / 100 (2/3 valid, 155 s) | 27.7 / 100 (2/3 valid, 159 s) |
+| Full + Modifiers (`+modifiers`, `+fastpass`) | 84.8 / 100 (3/3 valid, **137 s**) | 47.8 / 100 (3/3 valid, 231 s) |
+| Lean + Vision (256×256 PNG loop) | **85.3 / 100** (3/3 valid, 574 s) | 36.8 / 100 (3/3 valid, 270 s) |
+
+### Full Replication on Your Own GPU
+
+Raw measurement JSON files for all 46 runs are checked into `docs/results/`.
+
+```bash
+# 1. Install dependencies
+uv sync
+
+# 2. Pull local models in Ollama (all <= 9.0 GB)
+ollama pull bonsai-2:27b
+ollama pull bonsai-2:9b
+ollama pull qwen2.5-coder:14b
+ollama pull qwen2.5-coder:7b
+
+# 3. Download & decode the 6 official YipengGao/3DCode objects (requires Node/npx)
+uv run python scripts/build_external_suites.py
+
+# 4. Run the 5-model standard sweep, 5-harness fixed-model sweep, and OpenCode baseline
+uv run python scripts/run_standard_evals.py
+uv run python scripts/run_harness_ablation_visuals.py
+uv run python scripts/run_opencode_bonsai27b.py
+
+# 5. Regenerate all SVG/PNG figures, 3D comparison renders, and the 14-slide poster deck
+uv run --with matplotlib --with pillow python scripts/generate_figures.py --out-dir docs/figures
+uv run --with matplotlib --with pillow python scripts/render_visual_comparisons.py
+uv run --with python-pptx --with pillow python scripts/build_poster_pptx.py
+```
