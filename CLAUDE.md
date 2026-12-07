@@ -1,6 +1,6 @@
 # brush-agent — agent notes
 
-This repo is a **GLB → GLB** 3D coding agent and geometry toolkit powered by the OpenCode CLI (supporting OpenRouter and local Ollama).
+This repo is a terminal coding agent (`brush-agent setup`, `brush-agent chat` using local Ollama + Lean Native with Vision + MCP) and a **GLB → GLB** 3D geometry toolkit (supporting native Python and OpenCode CLI with OpenRouter or local Ollama).
 
 - Core interface: `input.glb` + prompt → `output.glb` (binary glTF 2.0, right-handed `+Y` up, meters, per-vertex sRGB colors in `COLOR_0`).
 - Keep `brush_agent` pure Python + NumPy so it works anywhere without Blender (`bpy`/`bmesh` imports stay lazy inside legacy Blender helpers only).

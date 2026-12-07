@@ -62,6 +62,7 @@ from .glb import (
     z_up_to_y_up,
 )
 from .harness import HarnessConfig, RunResult, build_opencode_config, run_glb_agent
+from .photogrammetry import analyze_photo, analyze_photos
 from .photos import load_image, pixel_ray, plane_mosaic, project, ray_at_height, wall_plane_points
 from .scan import band_percentiles, dense_mask, mesh_points, min_area_rect_angle, ransac_lines, raster, save_png
 

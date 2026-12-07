@@ -1,10 +1,13 @@
 [project]
 name = "brush-agent"
 version = "0.2.0"
-description = "GLB -> GLB 3D coding agent and geometry toolkit powered by OpenCode CLI (OpenRouter or Ollama)"
+description = "Terminal 3D coding agent and GLB geometry toolkit with local Ollama and Brush MCP"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "anyio>=4.4,<5",
+    "httpx>=0.27,<1",
+    "mcp>=1.26,<2",
     "numpy>=1.24",
     "pillow>=10.0",
     "trimesh>=4.4",

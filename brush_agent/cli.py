@@ -20,6 +20,12 @@ from .harness import (
 )
 
 
+def _cmd_chat(args: argparse.Namespace) -> int:
+    from .terminal import run_chat
+
+    return run_chat(args)
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     cfg = HarnessConfig(
         provider=args.provider,
@@ -174,9 +180,27 @@ def _cmd_visual_bench(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="brush-agent",
-        description="GLB -> GLB 3D coding agent backed by OpenCode CLI (OpenRouter or local Ollama).",
+        description="Brush 3D coding agent with local Ollama, MCP, and GLB editing tools.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_setup = sub.add_parser("setup", help="Sign in to Brush in your browser and verify the MCP connection.")
+    setup_mode = p_setup.add_mutually_exclusive_group()
+    setup_mode.add_argument("--reauth", action="store_true", help="Clear saved Brush login and sign in again.")
+    setup_mode.add_argument("--logout", action="store_true", help="Clear saved Brush login and exit.")
+    p_setup.set_defaults(func=_cmd_chat)
+
+    p_chat = sub.add_parser("chat", help="Start a terminal coding session using local Ollama and Lean Native with vision.")
+    p_chat.add_argument("prompt", nargs="?", help="Run a single request and exit (default: interactive chat)")
+    p_chat.add_argument("--model", default=DEFAULT_OLLAMA_MODEL, help=f"Ollama tool-capable model (default: {DEFAULT_OLLAMA_MODEL})")
+    p_chat.add_argument("--ollama-url", help="Ollama base URL (default: OLLAMA_HOST or localhost:11434)")
+    p_chat.add_argument("--vision", action=argparse.BooleanOptionalAction, default=True, help="Enable visual feedback (default: on)")
+    p_chat.add_argument("--max-turns", type=int, default=5, help="Max geometry code/verify turns for edit_glb (default: 5)")
+    p_chat.add_argument("--target-score", type=float, default=82.0, help="Target visual verification score before stopping early (default: 82.0)")
+    p_chat.add_argument("--brush", action=argparse.BooleanOptionalAction, default=None,
+                        help="Connect to hosted Brush MCP (default without a config). Use --no-brush for local coding.")
+    p_chat.add_argument("--mcp-config", type=Path, help="MCP servers JSON file (default: ~/.brush-agent/mcp.json if present)")
+    p_chat.set_defaults(func=_cmd_chat)
 
     p_run = sub.add_parser("run", help="Run the OpenCode coding agent on an input GLB to produce an output GLB.")
     p_run.add_argument("input_glb", help="Path to the input .glb file")

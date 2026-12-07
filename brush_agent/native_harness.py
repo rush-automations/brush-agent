@@ -13,6 +13,7 @@ OpenRouter models:
 
 from __future__ import annotations
 
+import ast
 import base64
 import json
 import os
@@ -31,6 +32,7 @@ from .glb import inspect_components, inspect_glb, inspect_point_cloud, is_valid_
 
 _PY_BLOCK_RE = re.compile(r"```(?:python|py)\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _ANY_BLOCK_RE = re.compile(r"```\s*\n(.*?)```", re.DOTALL)
+_UNCLOSED_BLOCK_RE = re.compile(r"```(?:python|py)?\s*\n(.*)", re.DOTALL | re.IGNORECASE)
 _PEP723_RE = re.compile(r"^#\s*///\s*script\b", re.MULTILINE)
 
 AVAILABLE_TOOLS: list[dict[str, Any]] = [
@@ -226,12 +228,72 @@ def _extract_python_code(text: str) -> str | None:
         candidate = matches[-1].strip()
         if "import " in candidate or "write_glb" in candidate or "MeshBuilder" in candidate:
             return candidate
+    unclosed = _UNCLOSED_BLOCK_RE.search(text)
+    if unclosed:
+        candidate = unclosed.group(1).strip()
+        if "write_glb" in candidate:
+            try:
+                ast.parse(candidate)
+                return candidate
+            except SyntaxError:
+                pass
     return None
 
 
 def _encode_image_data_url(path: Path) -> str:
     b64 = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:image/png;base64,{b64}"
+
+
+def _compact_messages_for_llm(
+    messages: list[dict[str, Any]],
+    keep_last_images: int = 1,
+    keep_last_scripts: int = 2,
+) -> list[dict[str, Any]]:
+    """Keep system (0) and Turn 1 reference prompt (1); compact older verification images and long scripts."""
+    if len(messages) <= 2:
+        return messages
+    img_user_indices = [
+        idx
+        for idx in range(2, len(messages))
+        if messages[idx].get("role") == "user"
+        and isinstance(messages[idx].get("content"), list)
+        and any(isinstance(p, dict) and p.get("type") == "image_url" for p in messages[idx]["content"])
+    ]
+    drop_images = (
+        set(img_user_indices[:-keep_last_images])
+        if keep_last_images > 0 and len(img_user_indices) > keep_last_images
+        else (set(img_user_indices) if keep_last_images <= 0 else set())
+    )
+    asst_indices = [
+        idx
+        for idx in range(2, len(messages))
+        if messages[idx].get("role") == "assistant"
+        and isinstance(messages[idx].get("content"), str)
+        and len(messages[idx]["content"]) > 1200
+    ]
+    drop_scripts = (
+        set(asst_indices[:-keep_last_scripts])
+        if keep_last_scripts > 0 and len(asst_indices) > keep_last_scripts
+        else (set(asst_indices) if keep_last_scripts <= 0 else set())
+    )
+
+    compacted: list[dict[str, Any]] = []
+    for idx, msg in enumerate(messages):
+        if idx in drop_images:
+            text_parts = [p for p in msg["content"] if not (isinstance(p, dict) and p.get("type") == "image_url")]
+            text_parts.append({"type": "text", "text": "[earlier render omitted]"})
+            compacted.append({**msg, "content": text_parts})
+        elif idx in drop_scripts:
+            compacted.append(
+                {
+                    **msg,
+                    "content": "[Earlier pass script omitted; build upon your latest script and critique below.]",
+                }
+            )
+        else:
+            compacted.append(msg)
+    return compacted
 
 
 def _chat_completion(
@@ -245,6 +307,7 @@ def _chat_completion(
     reasoning_effort: str | None = None,
     timeout: int = 120,
     on_delta: Callable[[str, str], None] | None = None,
+    tools: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     url = f"{base_url.rstrip('/')}/chat/completions"
     payload: dict[str, Any] = {
@@ -255,6 +318,10 @@ def _chat_completion(
     }
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+    if tools:
+        if on_delta is not None:
+            raise ValueError("Tool calls require a non-streaming completion")
+        payload["tools"] = tools
     if on_delta is not None:
         payload["stream"] = True
 
@@ -428,6 +495,9 @@ def run_native_glb_agent(
     has_inspect = "scene_inspect" in enabled_tools
     has_gen3d = "gen3d" in enabled_tools
     use_vision = "vision" in enabled_tools
+    ref_paths = [Path(p) for p in (getattr(config, "reference_images", None) or []) if Path(p).is_file()]
+    interior_views = bool(getattr(config, "interior_views", False))
+    target_score = float(getattr(config, "target_score", 82.0))
 
     py_exe = str(Path(config.python_executable) if config.python_executable else Path(sys.executable))
     uv_bin = shutil.which("uv")
@@ -489,7 +559,49 @@ def run_native_glb_agent(
                 "Write a complete ```python``` script that produces `./output.glb`."
             )
         first_user_content: Any = user_text
-        if use_vision:
+        if ref_paths:
+            from .photogrammetry import analyze_photos
+            from .visual_bench import _encode_resized_image_data_url
+
+            photo_report = analyze_photos(ref_paths)
+            photo_summary = {
+                k: photo_report[k]
+                for k in (
+                    "photo_count",
+                    "estimated_ceiling_height_m",
+                    "median_horizon_y_frac",
+                    "lighting_notes",
+                    "material_palette",
+                )
+                if k in photo_report
+            }
+            user_text = (
+                f"## Reference photogrammetry & palette analysis\n"
+                f"```json\n{json.dumps(photo_summary, indent=2)}\n```\n\n"
+                "Use the photogrammetry measurements (estimated ceiling height, horizon, proportions, sampled sRGB palettes) "
+                "together with your visual inspection of the attached reference photo(s) and architectural reasoning. "
+                "Organize your Python build script with clean helper functions for room enclosure (walls, windows/mullions, "
+                "coffered/beamed ceiling, flooring), lighting fixtures (chandeliers, sconces), and furnished props "
+                "(round tables, chairs, linens, centerpieces, columns, drapery). "
+                "Build realistic open-frame furniture (e.g. chairs with 4 thin legs, seat cushion, and open backrest rails — never solid boxes), "
+                "crisp architectural trims/arches/mullions, and detailed chandeliers. "
+                "Offset layered surfaces (tablecloth overlays, window glass, wall panels) by 0.01–0.02 m to avoid z-fighting, "
+                "and list quad corners in convex counter-clockwise order. "
+                "NO OPAQUE GLASS OR BLOCKING WALLS: Brush GLBs have opaque vertex colors only (no alpha transparency). "
+                "Model glass curtain walls and windows as OPEN structural mullion/transom frame grids with NO opaque glass fill, "
+                "leave the viewer-side (-Y) front wall open or low-framed so cameras and Brush's 3D preview look cleanly inside, "
+                "and never place solid boxes obstructing the center of the room. "
+                "Keep segment counts moderate on repeated small props (seg=10..16) so the total mesh stays detailed yet crisp (~15K–55K triangles). "
+                "CRITICAL: Keep the entire Python script concise (under ~220 lines) by using Python for-loops and compact "
+                "helper functions for repeated elements (arches, window mullions, chandeliers, tables, chairs, columns) — "
+                "never unroll repeated objects line-by-line, and always end with `b.write_glb('output.glb')` followed by closing ```.\n\n"
+                + user_text
+            )
+            parts: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
+            for rp in ref_paths:
+                parts.append({"type": "image_url", "image_url": {"url": _encode_resized_image_data_url(rp, max_side=512)}})
+            first_user_content = parts
+        elif use_vision:
             from .visual_bench import render_multiview_sheet
 
             in_prev = workdir / "input_sheet.png"
@@ -515,6 +627,9 @@ def run_native_glb_agent(
                 if on_event:
                     on_event({"type": "delta", "turn": _turn, "kind": kind, "text": text})
 
+            req_messages = _compact_messages_for_llm(messages, keep_last_images=1, keep_last_scripts=1)
+            gen_max_tokens = 8192 if ref_paths else 4096
+            turn_temp = (temperature if turn == 1 else max(temperature, 0.25)) if ref_paths else temperature
             try:
                 if config.provider == "ollama":
                     from .gen3d import _GPU_MUTEX
@@ -524,9 +639,9 @@ def run_native_glb_agent(
                             base_url,
                             api_key,
                             model_id,
-                            messages,
-                            temperature=temperature,
-                            max_tokens=4096,
+                            req_messages,
+                            temperature=turn_temp,
+                            max_tokens=gen_max_tokens,
                             reasoning_effort=config.reasoning_effort,
                             timeout=min(config.timeout_seconds, 180),
                             on_delta=_emit_delta if on_event is not None else None,
@@ -536,9 +651,9 @@ def run_native_glb_agent(
                         base_url,
                         api_key,
                         model_id,
-                        messages,
-                        temperature=temperature,
-                        max_tokens=4096,
+                        req_messages,
+                        temperature=turn_temp,
+                        max_tokens=gen_max_tokens,
                         reasoning_effort=config.reasoning_effort,
                         timeout=min(config.timeout_seconds, 180),
                         on_delta=_emit_delta if on_event is not None else None,
@@ -570,14 +685,48 @@ def run_native_glb_agent(
                 on_event(ev)
 
             if code is None:
-                if ws_output.is_file() and is_valid_glb(ws_output):
+                if on_event:
+                    on_event(
+                        {
+                            "type": "no_code",
+                            "turn": turn,
+                            "truncated": "```" in content,
+                            "chars": len(content),
+                        }
+                    )
+                last_score = checkpoints[-1].get("score") if checkpoints else None
+                if ws_output.is_file() and is_valid_glb(ws_output) and (last_score is None or float(last_score) >= target_score):
                     break
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": "No ```python``` code block was found and `./output.glb` does not exist yet. Output a complete ```python``` script that writes `./output.glb`.",
-                    }
-                )
+                messages[-1] = {"role": "assistant", "content": "[Previous truncated response omitted]"}
+                if "```" in content:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your previous Python script was truncated before the closing ``` fence. "
+                                "Make the script much more compact (under 200 lines) using Python for-loops and helper functions "
+                                "instead of listing objects one by one, and output a complete ```python``` block ending with b.write_glb('output.glb')."
+                            ),
+                        }
+                    )
+                elif ws_output.is_file() and is_valid_glb(ws_output) and last_score is not None:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Score is {float(last_score):.1f}/100 (target >= {target_score:.0f}). "
+                                "Reply ONLY with a single complete ```python``` script (no prose, no DONE) "
+                                "that fixes every flaw in the critique and writes ./output.glb."
+                            ),
+                        }
+                    )
+                else:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": "No ```python``` code block was found and `./output.glb` does not exist yet. Output a complete ```python``` script that writes `./output.glb`.",
+                        }
+                    )
                 continue
 
             if on_event:
@@ -668,10 +817,13 @@ def run_native_glb_agent(
             rolled_back_note = ""
 
             if use_vision:
-                from .visual_bench import judge_glb_visual, render_multiview_sheet
+                from .visual_bench import judge_glb_visual, render_interior_sheet, render_multiview_sheet
 
                 out_prev = workdir / f"output_sheet_{turn}.png"
-                render_multiview_sheet(ws_output, out_prev, tile_size=220)
+                if interior_views:
+                    render_interior_sheet(ws_output, out_prev, tile_size=220)
+                else:
+                    render_multiview_sheet(ws_output, out_prev, tile_size=220)
                 if on_event:
                     on_event(
                         {
@@ -693,6 +845,9 @@ def run_native_glb_agent(
                                 judge_model=model_id,
                                 ollama_base_url=base_url,
                                 render_out=out_prev,
+                                reference_images=ref_paths,
+                                interior=interior_views,
+                                skip_render=True,
                             )
                     else:
                         jres = judge_glb_visual(
@@ -703,6 +858,9 @@ def run_native_glb_agent(
                             judge_model=model_id,
                             api_key=api_key,
                             render_out=out_prev,
+                            reference_images=ref_paths,
+                            interior=interior_views,
+                            skip_render=True,
                         )
                     v_score = float(jres.overall_score)
                     v_critique = jres.critique
@@ -726,34 +884,42 @@ def run_native_glb_agent(
                 if on_event and v_score is not None:
                     on_event({"type": "checkpoint", "turn": turn, "score": v_score, "best": True, "critique": v_critique})
             elif v_score is not None and best_ckpt.get("score") is not None:
-                if v_score >= float(best_ckpt["score"]) - 1.0:
+                if v_score >= float(best_ckpt["score"]):
                     best_ckpt = ckpt_rec
                     if on_event:
                         on_event({"type": "checkpoint", "turn": turn, "score": v_score, "best": True, "critique": v_critique})
-                else:
+                elif v_score < float(best_ckpt["score"]) - 1.0:
                     # Automatic rollback: this revision regressed visually!
                     shutil.copy2(best_ckpt["path"], ws_output)
+                    best_turn = best_ckpt["turn"]
                     rolled_back_note = (
                         f"\n\n## Automatic Rollback\n"
                         f"Turn {turn} scored **{v_score:.1f}/100**, which is worse than your best checkpoint "
-                        f"from Turn {best_ckpt['turn']} (**{best_ckpt['score']:.1f}/100**). "
-                        f"`./output.glb` has been rolled back to Turn {best_ckpt['turn']}. "
+                        f"from Turn {best_turn} (**{best_ckpt['score']:.1f}/100**). "
+                        f"`./output.glb` has been rolled back to Turn {best_turn}. "
                         f"Critique of Turn {turn}: {v_critique}\n"
-                        "Revise your script to improve on Turn {best_ckpt['turn']} without introducing regressions, "
-                        "or reply `DONE` to keep Turn {best_ckpt['turn']}."
-                    ).replace("{best_ckpt['turn']}", str(best_ckpt["turn"]))
+                        f"Revise your script to improve on Turn {best_turn} without introducing regressions, "
+                        f"or reply `DONE` to keep Turn {best_turn}."
+                    )
                     rb_ev = {
                         "type": "rollback",
                         "turn": turn,
                         "score": v_score,
-                        "restored_turn": best_ckpt["turn"],
+                        "restored_turn": best_turn,
                         "best_score": best_ckpt["score"],
                         "critique": v_critique,
                     }
                     events.append(rb_ev)
                     if on_event:
                         on_event(rb_ev)
-            else:
+                else:
+                    if on_event:
+                        on_event({"type": "checkpoint", "turn": turn, "score": v_score, "best": False, "critique": v_critique})
+            elif v_score is not None:
+                best_ckpt = ckpt_rec
+                if on_event:
+                    on_event({"type": "checkpoint", "turn": turn, "score": v_score, "best": True, "critique": v_critique})
+            elif best_ckpt.get("score") is None:
                 best_ckpt = ckpt_rec
 
             if turn >= max_turns:
@@ -777,13 +943,22 @@ def run_native_glb_agent(
                 if v_score is not None
                 else ""
             )
+            if v_score is not None and v_score < target_score:
+                next_action = (
+                    f"Score is {v_score:.1f}/100 (target >= {target_score:.0f}). "
+                    "Do NOT stop yet — address every flaw in the critique by updating your script to better match the reference photos."
+                )
+            else:
+                next_action = (
+                    "If the visual quality and dimensions match well (score >= 75 or no remaining flaws), reply with `DONE` and a 1-sentence summary (no code block). "
+                    "If anything is blocky, floating, clipping, or misaligned, output a corrected ```python``` script."
+                )
             verify_text = (
                 f"Script succeeded and wrote a valid `./output.glb`.\n\n"
                 f"## Output verification (`./output.glb`)\n```json\n{out_report}\n```"
                 f"{v_section}{rolled_back_note}\n\n"
-                f"Carefully inspect the 6-view RGB + Surface Normals render (if attached), every dimension, {coord_label} coordinate, and vertex color against the user request. "
-                "If the visual quality and dimensions match well (score >= 75 or no remaining flaws), reply with `DONE` and a 1-sentence summary (no code block). "
-                "If anything is blocky, floating, clipping, or misaligned, output a corrected ```python``` script."
+                f"Carefully inspect the 6-view render sheet (if attached), every dimension, {coord_label} coordinate, and vertex color against the user request. "
+                f"{next_action}"
             )
             verify_content: Any = verify_text
             if use_vision and out_prev is not None and out_prev.is_file():
@@ -793,9 +968,20 @@ def run_native_glb_agent(
                 ]
             messages.append({"role": "user", "content": verify_content})
 
-        # Ensure final output is always the best checkpoint (automatic rollback if last turn crashed/failed)
+        # Ensure final output is always the highest-scoring valid checkpoint
         if best_ckpt is not None and Path(best_ckpt["path"]).is_file():
-            if not ws_output.is_file() or not is_valid_glb(ws_output):
+            last_ckpt = checkpoints[-1] if checkpoints else None
+            should_restore = (
+                not ws_output.is_file()
+                or not is_valid_glb(ws_output)
+                or (
+                    last_ckpt is not None
+                    and best_ckpt is not last_ckpt
+                    and best_ckpt.get("score") is not None
+                    and (last_ckpt.get("score") is None or float(best_ckpt["score"]) > float(last_ckpt["score"]))
+                )
+            )
+            if should_restore:
                 shutil.copy2(best_ckpt["path"], ws_output)
                 if on_event:
                     on_event(
@@ -804,7 +990,7 @@ def run_native_glb_agent(
                             "turn": max_turns,
                             "restored_turn": best_ckpt["turn"],
                             "best_score": best_ckpt.get("score"),
-                            "critique": "Restored last valid checkpoint after script error.",
+                            "critique": "Restored highest-scoring valid checkpoint.",
                         }
                     )
 

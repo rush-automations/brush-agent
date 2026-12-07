@@ -84,6 +84,9 @@ class HarnessConfig:
     max_turns: int = 5
     temperature: float = 0.1
     enabled_tools: list[str] | None = None  # None = default full brush_agent toolset; [] = base Python + uv only
+    reference_images: list[str] = field(default_factory=list)
+    interior_views: bool = False
+    target_score: float = 82.0
 
     @property
     def resolved_model(self) -> str:

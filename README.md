@@ -1,9 +1,9 @@
 # brush-agent
 
-A **GLB → GLB** 3D coding agent and geometry toolkit for cleaning up, rebuilding, and augmenting [Brush](https://brush-reality-capture.com) meshes.
+A terminal coding agent and **GLB → GLB** geometry toolkit for cleaning up, rebuilding, and augmenting [Brush](https://brush-reality-capture.com) meshes.
 
 ```
-input.glb + prompt ──▶ OpenCode CLI (OpenRouter or Ollama) + brush_agent / build123d ──▶ output.glb
+input.glb + prompt ──▶ native Python or OpenCode + brush_agent ──▶ output.glb
 ```
 
 No Blender required. Every mesh stays in Brush's native binary GLB format (right-handed `+Y` up, meters, per-vertex sRGB colors in `COLOR_0`), making `brush-agent` a clean plug-and-play drop-in alongside Brush's existing sandbox agent.
@@ -12,7 +12,7 @@ No Blender required. Every mesh stays in Brush's native binary GLB format (right
 
 ### Install
 
-1. Install the [OpenCode CLI](https://opencode.ai) (`opencode` on `PATH`):
+1. For the optional OpenCode backend, install the [OpenCode CLI](https://opencode.ai):
    ```bash
    npm install -g opencode-ai
    ```
@@ -22,6 +22,32 @@ No Blender required. Every mesh stays in Brush's native binary GLB format (right
    # or with build123d CAD support:
    uv sync --extra cad
    ```
+
+### Terminal chat with local Ollama and Brush
+
+Start Ollama with `bonsai-2:27b` installed (`ollama pull bonsai-2:27b`). From this checkout, install the terminal command, sign in, and start a conversation:
+
+```sh
+uv tool install --editable .
+brush-agent setup
+brush-agent chat
+```
+
+Setup opens Brush in your browser and verifies the connection (`brush-agent setup --reauth` signs in again, and `--logout` clears saved credentials). Chat reuses the OAuth login stored under `~/.brush-agent/oauth/`. The default and only preconfigured MCP server is [hosted Brush](https://brush-reality-capture.com/mcp). You can also set `BRUSH_API_KEY` to use a bearer key. For a different Brush instance, set `BRUSH_MCP_URL` and use credentials for that instance.
+
+You can ask follow-up questions in the same session or give a single request on the command line:
+
+```sh
+brush-agent chat "List my Brush scenes"
+brush-agent chat "Download my Workshop scene, add a workbench, and save the edit locally as workshop.glb"
+brush-agent chat --no-brush "Make a blue ceramic vase and save it as vase.glb"
+```
+
+The agent can inspect a Brush scene, view its preview, download its editable surface, and publish a requested revision with the download's ETag. GLB modeling uses the benchmark's **Lean Native + Vision** preset with MeshBuilder, edit operations, scene inspection, multi-view visual feedback, temperature `0.0`, and reasoning effort `none`. [Benchmark results](docs/benchmarks.md)
+
+Start chat in the directory where you want to work. Local coding requests can execute Python with your terminal user's permissions. Type `/help` for commands (`/tools`, `/servers`, `/vision [on|off]`, `/clear`, `/exit`). Use `--no-vision` for text-only operation, `--max-turns` to adjust geometry passes, `--model` for another tool-capable Ollama model, and `--ollama-url` or `OLLAMA_HOST` to select the host.
+
+To supply your own MCP server list, pass `--mcp-config path/to/mcp.json` or save it at `~/.brush-agent/mcp.json`. Each entry under `mcpServers` takes a Streamable HTTP `url` with optional `headers`, or a stdio `command` with optional `args`, `cwd`, and `env`. Header and environment values support `${VARIABLE}` references.
 
 ### Run with OpenRouter
 
@@ -124,7 +150,11 @@ ba.render_preview("output.glb", "preview.png")
 | Module | Purpose |
 | --- | --- |
 | `brush_agent/harness.py` | OpenCode CLI runner (`run_glb_agent`, `HarnessConfig`, `build_opencode_config`) for OpenRouter & Ollama |
-| `brush_agent/cli.py` | `brush-agent` CLI (`run`, `fastpass`, `inspect`) |
+| `brush_agent/cli.py` | `brush-agent` CLI, including interactive `chat`, `setup`, `run`, `fastpass`, and `inspect` |
+| `brush_agent/terminal.py` | Interactive Ollama + MCP terminal coding agent (`bonsai-2:27b`, Lean Native + Vision) |
+| `brush_agent/mcp_client.py` | Streamable HTTP + stdio MCP discovery and tool dispatch (`~/.brush-agent/mcp.json`) |
+| `brush_agent/brush_auth.py` | Browser OAuth 2.1 + PKCE token store for hosted Brush MCP (`~/.brush-agent/oauth/`) |
+| `brush_agent/brush_files.py` | Signed GLB download/upload helpers with ETag concurrency for Brush MCP |
 | `brush_agent/glb.py` | Pure-NumPy binary GLB 2.0 I/O, `+Y`-up ⇄ `+Z`-up conversion, `inspect_glb`, `render_preview` |
 | `brush_agent/builder.py` | Pure-NumPy `MeshBuilder` (primitives, `from_glb`, `write_glb`, `delete_where`, `add_build123d`) |
 | `brush_agent/frame.py` | `RoomFrame`: right-handed room coordinates fitted to a wall |
