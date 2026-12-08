@@ -1,0 +1,1215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3DCodeBench Official Evaluation — brush-agent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #0A0A0A;
+      --bg: #FFFFFF;
+      --muted: #767676;
+      --line: #E6E6E6;
+      --surface: #F7F7F7;
+      --accent: #9FE870;
+      --accent-soft: #EDFBE2;
+      --fail: #C93B3B;
+      --fail-soft: #FDF1F1;
+      --sans: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 40px 28px 80px;
+    }
+    header {
+      border-bottom: 1px solid var(--ink);
+      padding-bottom: 24px;
+      margin-bottom: 28px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .subtitle {
+      margin: 0;
+      max-width: 820px;
+      color: #3A3A3A;
+      font-size: 16px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      border: 1px solid var(--line);
+      padding: 14px 16px;
+      background: var(--bg);
+    }
+    .kpi.highlight {
+      background: var(--accent-soft);
+      border-color: var(--ink);
+    }
+    .kpi-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 28px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .ctrl-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    button {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    button:hover {
+      border-color: var(--ink);
+    }
+    button.active {
+      background: var(--ink);
+      color: var(--bg);
+      border-color: var(--ink);
+    }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      padding: 20px 22px 22px;
+      background: var(--bg);
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 12px;
+    }
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border: 1px solid var(--ink);
+    }
+    .badge-ok {
+      background: var(--accent-soft);
+      color: var(--ink);
+    }
+    .badge-fail {
+      background: var(--fail-soft);
+      color: var(--fail);
+      border-color: var(--fail);
+    }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .meta-strip b {
+      color: var(--ink);
+      font-weight: 500;
+    }
+    .prompt-text {
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: #2A2A2A;
+      background: var(--surface);
+      border-left: 2px solid var(--ink);
+      padding: 10px 14px;
+    }
+    .visual-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 820px) {
+      .visual-grid { grid-template-columns: 1fr; }
+    }
+    .view-pane {
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .pane-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+    }
+    .view-pane img {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: zoom-in;
+    }
+    .empty-mesh {
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      text-align: center;
+      color: var(--fail);
+      gap: 8px;
+    }
+    .empty-mesh span {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .empty-mesh code {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      max-width: 420px;
+      word-break: break-word;
+    }
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 10, 10, 0.88);
+      z-index: 1000;
+      padding: 24px;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 92vw;
+      max-height: 82vh;
+      background: #F2F4F7;
+      border: 1px solid #FFFFFF;
+    }
+    .lightbox-cap {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #FFFFFF;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>3DCodeBench Official Evaluation — brush-agent</h1>
+      <p class="subtitle">
+        Verbatim text-to-GLB benchmark on the 30-category stratified official slice of <code>YipengGao/3DCode</code>
+        using <code>bonsai-2:27b</code> (lean native harness, <code>reasoning_effort=none</code>, <code>t=0.0</code>),
+        scored directly with unmodified <code>metrics/shape_chamfer.py</code> (unit-sphere L2 Chamfer distance, 8,192 points; lower is better).
+      </p>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Completed</div>
+        <div class="kpi-val">30 / 30</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Valid GLBs</div>
+        <div class="kpi-val">28 / 30 (93%)</div>
+      </div>
+      <div class="kpi highlight">
+        <div class="kpi-label">CD yaw-min (cond)</div>
+        <div class="kpi-val">0.0353</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">CD yaw-min (penalized)</div>
+        <div class="kpi-val">0.0471</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Raw CD (cond)</div>
+        <div class="kpi-val">0.0438</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Mean Time / Task</div>
+        <div class="kpi-val">122.1 s</div>
+      </div>
+    </section>
+
+    <div class="controls">
+      <div class="btn-group">
+        <span class="ctrl-label">Filter</span>
+        <button class="active" data-filter="all" onclick="setFilter('all', this)">All (30)</button>
+        <button data-filter="valid" onclick="setFilter('valid', this)">Valid (28)</button>
+        <button data-filter="fail" onclick="setFilter('fail', this)">Failed (2)</button>
+      </div>
+      <div class="btn-group">
+        <span class="ctrl-label">Sort</span>
+        <button class="active" onclick="sortCards('order', this)">Run Order</button>
+        <button onclick="sortCards('best', this)">Best CD</button>
+        <button onclick="sortCards('worst', this)">Worst CD</button>
+        <button onclick="sortCards('alpha', this)">A–Z</button>
+      </div>
+    </div>
+
+    <main class="cards" id="cards">
+      
+            <article class="card" data-valid="1" data-order="0" data-cd="0.055985" data-name="agavemonocot">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>AgaveMonocot</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0560</span>
+                  <span><b>CD raw</b> 0.0560</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 1,034 v / 1,056 f</span>
+                  <span><b>Time</b> 129.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of an agave succulent plant rendered from a slightly elevated perspective, featuring a compact rosette of thick, elongated, pointed green leaves radiating outward from a central base, with subtle color variation across the leaf surfaces.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/AgaveMonocot_seed0_ref.webp" alt="AgaveMonocot reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'AgaveMonocot — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/AgaveMonocot_seed0_gen.webp" alt="AgaveMonocot generated mesh" loading="lazy" onclick="openLightbox(this.src, 'AgaveMonocot — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="1" data-cd="0.018677" data-name="bathroomsink">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>BathroomSink</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0187</span>
+                  <span><b>CD raw</b> 0.0187</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 1,892 v / 3,494 f</span>
+                  <span><b>Time</b> 94.6 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a wall-mounted or countertop bathroom sink rendered from a three-quarter top angle. The sink has a square basin with a deep bowl carved into a dark green stone-like block, featuring a highly reflective glossy interior surface with green-tinted marble veining. A chrome gooseneck faucet with a single handle is mounted on the back-left rim of the basin.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/BathroomSink_seed0_ref.webp" alt="BathroomSink reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'BathroomSink — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/BathroomSink_seed0_gen.webp" alt="BathroomSink generated mesh" loading="lazy" onclick="openLightbox(this.src, 'BathroomSink — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="2" data-cd="0.141530" data-name="blanket">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Blanket</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.1415</span>
+                  <span><b>CD raw</b> 0.1415</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 1,667 v / 6,464 f</span>
+                  <span><b>Time</b> 239.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a flat blanket laid out on a surface, viewed from a slight top-down angle. The blanket has a soft, slightly rumpled flat form with subtle surface undulation. The fabric surface features a colorful animal-print pattern with pastel pink, lavender, blue, and cream patches on a white background, resembling a leopard or cow print textile.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Blanket_seed0_ref.webp" alt="Blanket reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Blanket — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Blanket_seed0_gen.webp" alt="Blanket generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Blanket — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="0" data-order="3" data-cd="999999" data-name="boulder">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Boulder</h2>
+                  <span class="badge badge-fail">NO_GEN_GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> —</span>
+                  <span><b>CD raw</b> —</span>
+                  <span><b>Yaw</b> —</span>
+                  <span><b>Mesh</b> 0 v / 0 f</span>
+                  <span><b>Time</b> 105.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a large boulder rendered from a slightly elevated three-quarter perspective. The boulder features a broad, flat-topped irregular shape with a highly rough and granular surface covered in fine pitting and erosion detail, a warm reddish-brown earth-toned coloring, and a wide low-profile silhouette resembling weathered sandstone or sedimentary rock.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Boulder_seed0_ref.webp" alt="Boulder reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Boulder — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <div class="empty-mesh"><span>Generation failed</span><code>Traceback (most recent call last):
+  File &quot;C:\Users\Nathan\AppData\Local\Temp\brush-native-wr0y5qco\step_4.py&quot;, line 83, in &lt;module&gt;
+    b.add_vertices(verts, colors)
+    ^^^^^^^^^^^^^^
+AttributeError: &#x27;MeshBuilder&#x27; object has no attribute &#x27;add_vertices&#x27;</code></div>
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="4" data-cd="0.000732" data-name="cabinetdoorikea">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>CabinetDoorIkea</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0007</span>
+                  <span><b>CD raw</b> 0.0255</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 8 v / 12 f</span>
+                  <span><b>Time</b> 14.3 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a tall narrow IKEA-style cabinet door panel viewed from rotating angles. From the front the door appears as a thin rectangular slab with a smooth flat surface, clean sharp edges, slightly trapezoidal silhouette due to perspective, and a pale cream-beige glossy finish. From edge-on side angles the door appears as an extremely thin vertical hairline showing its slim profile and minimal depth.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/CabinetDoorIkea_seed0_ref.webp" alt="CabinetDoorIkea reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'CabinetDoorIkea — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/CabinetDoorIkea_seed0_gen.webp" alt="CabinetDoorIkea generated mesh" loading="lazy" onclick="openLightbox(this.src, 'CabinetDoorIkea — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="5" data-cd="0.036581" data-name="ceilingclassiclamp">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>CeilingClassicLamp</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0366</span>
+                  <span><b>CD raw</b> 0.0366</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 8,472 v / 14,456 f</span>
+                  <span><b>Time</b> 157.2 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a classic ceiling pendant lamp rendered from a slightly elevated perspective, featuring a translucent pinkish-white fabric shade with elegant draped folds and scalloped edges, suspended from a dark vertical rod with a thin wire frame visible at the top of the shade.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/CeilingClassicLamp_seed0_ref.webp" alt="CeilingClassicLamp reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'CeilingClassicLamp — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/CeilingClassicLamp_seed0_gen.webp" alt="CeilingClassicLamp generated mesh" loading="lazy" onclick="openLightbox(this.src, 'CeilingClassicLamp — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="6" data-cd="0.081668" data-name="coffeetable">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>CoffeeTable</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0817</span>
+                  <span><b>CD raw</b> 0.0817</span>
+                  <span><b>Yaw</b> 180°</span>
+                  <span><b>Mesh</b> 1,356 v / 2,272 f</span>
+                  <span><b>Time</b> 103.3 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a low-profile coffee table rendered from an elevated three-quarter perspective, featuring a wide rectangular top with rounded corners, a matching bottom shelf, and two short pedestal legs with flared circular bases connecting the two surfaces.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/CoffeeTable_seed0_ref.webp" alt="CoffeeTable reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'CoffeeTable — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/CoffeeTable_seed0_gen.webp" alt="CoffeeTable generated mesh" loading="lazy" onclick="openLightbox(this.src, 'CoffeeTable — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="7" data-cd="0.017196" data-name="cup">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Cup</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0172</span>
+                  <span><b>CD raw</b> 0.0172</span>
+                  <span><b>Yaw</b> 90°</span>
+                  <span><b>Mesh</b> 416 v / 790 f</span>
+                  <span><b>Time</b> 24.4 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a cylindrical drinking cup rendered from a slightly elevated front perspective. The cup features a straight-walled cylindrical form that tapers very slightly inward toward the base, a dark gray-blue exterior, a lighter gray interior rim, and a flat circular bottom with no handle.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Cup_seed0_ref.webp" alt="Cup reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Cup — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Cup_seed0_gen.webp" alt="Cup generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Cup — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="8" data-cd="0.063167" data-name="dragonfly">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Dragonfly</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0632</span>
+                  <span><b>CD raw</b> 0.0632</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 3,934 v / 7,524 f</span>
+                  <span><b>Time</b> 267.0 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A dragonfly rendered as a textured 3D model. The creature is shown in a hovering pose with two pairs of large, nearly transparent wings spread wide, displaying fine vein networks visible against the white background. The wings are translucent with golden-brown tinted edges and dark tips. The body consists of a bulbous blue-green thorax connecting to a long, slender segmented green abdomen that tapers to a point at the rear. The head is small and rounded with large compound eyes. Fine hair-like details are visible on the thorax.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Dragonfly_seed0_ref.webp" alt="Dragonfly reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Dragonfly — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Dragonfly_seed0_gen.webp" alt="Dragonfly generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Dragonfly — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="9" data-cd="0.033058" data-name="flowerplant">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>FlowerPlant</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0331</span>
+                  <span><b>CD raw</b> 0.0400</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 1,016 v / 940 f</span>
+                  <span><b>Time</b> 202.9 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a flowering plant rendered from a three-quarter perspective, featuring multiple small white flower blooms on tall green stems rising above a cluster of broad green leaves arranged along branching stalks, forming a natural upright herbaceous plant.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/FlowerPlant_seed0_ref.webp" alt="FlowerPlant reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'FlowerPlant — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/FlowerPlant_seed0_gen.webp" alt="FlowerPlant generated mesh" loading="lazy" onclick="openLightbox(this.src, 'FlowerPlant — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="10" data-cd="0.063100" data-name="fruitblackberry">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>FruitBlackberry</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0631</span>
+                  <span><b>CD raw</b> 0.0698</span>
+                  <span><b>Yaw</b> 180°</span>
+                  <span><b>Mesh</b> 17,318 v / 33,870 f</span>
+                  <span><b>Time</b> 211.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A blackberry rendered as a textured 3D model. The fruit has a characteristic elongated oval shape composed of many closely packed, rounded drupelet spheres arranged in a tight honeycomb-like cluster. Each individual drupelet is a glossy, deep dark purple-black sphere with strong specular highlights giving a shiny, wet appearance. A short pale green stem protrudes from the top. Fine hair-like structures (fine drupelets) are visible around the edges between the main drupelet spheres. The deep shadowing between the drupelets creates strong surface contrast.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/FruitBlackberry_seed0_ref.webp" alt="FruitBlackberry reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'FruitBlackberry — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/FruitBlackberry_seed0_gen.webp" alt="FruitBlackberry generated mesh" loading="lazy" onclick="openLightbox(this.src, 'FruitBlackberry — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="0" data-order="11" data-cd="999999" data-name="globularbasecactus">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>GlobularBaseCactus</h2>
+                  <span class="badge badge-fail">NO_GEN_GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> —</span>
+                  <span><b>CD raw</b> —</span>
+                  <span><b>Yaw</b> —</span>
+                  <span><b>Mesh</b> 0 v / 0 f</span>
+                  <span><b>Time</b> 112.7 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D base mesh model of a globular cactus rendered without texture in plain white. The mesh reveals the smooth organic geometry: a roughly ovoid body with pronounced vertical lobed ribs wrapping around its form, giving it a melon-like or twisted ribbed silhouette. No spines or surface detail are present, showing only the clean geometric base form of the globular cactus structure.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/GlobularBaseCactus_seed0_ref.webp" alt="GlobularBaseCactus reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'GlobularBaseCactus — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <div class="empty-mesh"><span>Generation failed</span><code>Traceback (most recent call last):
+  File &quot;C:\Users\Nathan\AppData\Local\Temp\brush-native-bxru6snp\step_4.py&quot;, line 89, in &lt;module&gt;
+    b.add_build123d(mesh, color=ba.srgb(255, 255, 255))
+  File &quot;C:\Users\Nathan\Desktop\brush-workspace\brush-agent\brush_agent\builder.py&quot;, line 195, in add_build123d
+    raise TypeError(f&quot;Expected a build123d Shape/Part with .tessellate(), got {type(shape).__name__}&quot;)
+TypeError: Expected a build123d Shape/Part with .tessellate(), got Trimesh</code></div>
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="12" data-cd="0.053978" data-name="hollowtree">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>HollowTree</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0540</span>
+                  <span><b>CD raw</b> 0.0560</span>
+                  <span><b>Yaw</b> 90°</span>
+                  <span><b>Mesh</b> 4,916 v / 9,478 f</span>
+                  <span><b>Time</b> 259.7 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a bare leafless dead tree rendered against a white background. The tree shows a single irregular brown-and-russet wooden trunk widening at the base, with many slender bare branches and twigs spreading outward from the upper trunk in a sparse network, knobby joints visible at branching points, and casting a dark shadow on the ground.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/HollowTree_seed0_ref.webp" alt="HollowTree reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'HollowTree — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/HollowTree_seed0_gen.webp" alt="HollowTree generated mesh" loading="lazy" onclick="openLightbox(this.src, 'HollowTree — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="13" data-cd="0.044520" data-name="kitchenisland">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>KitchenIsland</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0445</span>
+                  <span><b>CD raw</b> 0.1765</span>
+                  <span><b>Yaw</b> 90°</span>
+                  <span><b>Mesh</b> 88 v / 132 f</span>
+                  <span><b>Time</b> 62.4 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a kitchen island rendered from a three-quarter perspective, featuring a long, low rectangular cabinet base with a light-colored countertop surface on top, and the base divided into multiple sections with closed door or drawer front panels in varying tones.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/KitchenIsland_seed0_ref.webp" alt="KitchenIsland reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'KitchenIsland — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/KitchenIsland_seed0_gen.webp" alt="KitchenIsland generated mesh" loading="lazy" onclick="openLightbox(this.src, 'KitchenIsland — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="14" data-cd="0.019957" data-name="leafbroadleaf">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>LeafBroadleaf</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0200</span>
+                  <span><b>CD raw</b> 0.0200</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 7,250 v / 3,452 f</span>
+                  <span><b>Time</b> 71.5 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a broad, ovate leaf rendered from a three-quarter perspective. The leaf features a wide elliptical blade with a smooth rounded contour, a thin stem (petiole) extending from the base, a subtle central vein, and a gently curved surface that gives the leaf a natural, slightly cupped appearance.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/LeafBroadleaf_seed0_ref.webp" alt="LeafBroadleaf reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'LeafBroadleaf — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/LeafBroadleaf_seed0_gen.webp" alt="LeafBroadleaf generated mesh" loading="lazy" onclick="openLightbox(this.src, 'LeafBroadleaf — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="15" data-cd="0.012962" data-name="leaf">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Leaf</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0130</span>
+                  <span><b>CD raw</b> 0.0130</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 1,716 v / 858 f</span>
+                  <span><b>Time</b> 99.3 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a narrow, elongated leaf rendered from a three-quarter perspective. The leaf features a slender blade with a pointed tip, a visible central midrib running along its length, smooth edges, and a slight natural curvature along the longitudinal axis giving it a subtle three-dimensional form.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Leaf_seed0_ref.webp" alt="Leaf reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Leaf — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Leaf_seed0_gen.webp" alt="Leaf generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Leaf — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="16" data-cd="0.046361" data-name="maizemonocot">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>MaizeMonocot</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0464</span>
+                  <span><b>CD raw</b> 0.0477</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 1,840 v / 3,564 f</span>
+                  <span><b>Time</b> 221.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a maize (corn) plant rendered from a slightly elevated perspective, featuring a central stalk with long, wide, arching green leaves and a textured ear or tassel at the top, capturing the characteristic form of a growing corn plant.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/MaizeMonocot_seed0_ref.webp" alt="MaizeMonocot reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'MaizeMonocot — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/MaizeMonocot_seed0_gen.webp" alt="MaizeMonocot generated mesh" loading="lazy" onclick="openLightbox(this.src, 'MaizeMonocot — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="17" data-cd="0.027501" data-name="mushroomgrowth">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>MushroomGrowth</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0275</span>
+                  <span><b>CD raw</b> 0.0298</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 4,024 v / 7,850 f</span>
+                  <span><b>Time</b> 125.7 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a single growing mushroom rendered from a slightly elevated perspective, featuring a broad tan cap with organic surface detail sitting atop a thick curved stem with a rough bumpy pale surface, with the stem curving upward from a tilted base.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/MushroomGrowth_seed0_ref.webp" alt="MushroomGrowth reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'MushroomGrowth — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/MushroomGrowth_seed0_gen.webp" alt="MushroomGrowth generated mesh" loading="lazy" onclick="openLightbox(this.src, 'MushroomGrowth — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="18" data-cd="0.024699" data-name="oven">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Oven</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0247</span>
+                  <span><b>CD raw</b> 0.0256</span>
+                  <span><b>Yaw</b> 180°</span>
+                  <span><b>Mesh</b> 2,174 v / 3,916 f</span>
+                  <span><b>Time</b> 250.6 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a freestanding gas kitchen oven range rendered from a three-quarter perspective. The appliance features a gray stone-textured metallic body, a black glass cooktop with four cast-iron gas burner grates arranged in a grid, a back control panel with round knobs and a digital clock display showing &quot;12:01&quot;, and a lower oven compartment door with a horizontal bar handle.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Oven_seed0_ref.webp" alt="Oven reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Oven — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Oven_seed0_gen.webp" alt="Oven generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Oven — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="19" data-cd="0.021152" data-name="pineneedle">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>PineNeedle</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0212</span>
+                  <span><b>CD raw</b> 0.0212</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 640 v / 1,280 f</span>
+                  <span><b>Time</b> 26.6 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a single pine needle rendered from above, featuring an extremely thin, elongated strand with a gentle arc-like curvature and a subtle brownish-tan coloring, appearing as a fine hair-like filament against the background.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/PineNeedle_seed0_ref.webp" alt="PineNeedle reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'PineNeedle — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/PineNeedle_seed0_gen.webp" alt="PineNeedle generated mesh" loading="lazy" onclick="openLightbox(this.src, 'PineNeedle — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="20" data-cd="0.055591" data-name="platerackbase">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>PlateRackBase</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0556</span>
+                  <span><b>CD raw</b> 0.0599</span>
+                  <span><b>Yaw</b> 90°</span>
+                  <span><b>Mesh</b> 320 v / 600 f</span>
+                  <span><b>Time</b> 21.1 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a wooden plate rack rendered from a three-quarter perspective, featuring a rectangular base frame with horizontal crossbars and multiple vertical dowel pegs rising upward to hold plates in an upright position, with a dark wood-grain appearance.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/PlateRackBase_seed0_ref.webp" alt="PlateRackBase reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'PlateRackBase — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/PlateRackBase_seed0_gen.webp" alt="PlateRackBase generated mesh" loading="lazy" onclick="openLightbox(this.src, 'PlateRackBase — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="21" data-cd="0.010752" data-name="rangehood">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>RangeHood</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0108</span>
+                  <span><b>CD raw</b> 0.0109</span>
+                  <span><b>Yaw</b> 180°</span>
+                  <span><b>Mesh</b> 48 v / 48 f</span>
+                  <span><b>Time</b> 79.4 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a kitchen range hood rendered from a three-quarter perspective. The range hood features a wide trapezoidal base canopy that tapers upward into a narrow vertical rectangular chimney column, with a dark body and a blue-tinted top surface on the chimney cap.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/RangeHood_seed0_ref.webp" alt="RangeHood reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'RangeHood — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/RangeHood_seed0_gen.webp" alt="RangeHood generated mesh" loading="lazy" onclick="openLightbox(this.src, 'RangeHood — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="22" data-cd="0.012102" data-name="seaweed">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Seaweed</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0121</span>
+                  <span><b>CD raw</b> 0.0140</span>
+                  <span><b>Yaw</b> 90°</span>
+                  <span><b>Mesh</b> 1,258 v / 2,480 f</span>
+                  <span><b>Time</b> 83.0 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a seaweed plant rendered from a slightly elevated front perspective. The seaweed features a cluster of broad, ruffled green leaves growing upward from a dark base, with overlapping lobed blades that vary in orientation and curvature.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Seaweed_seed0_ref.webp" alt="Seaweed reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Seaweed — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Seaweed_seed0_gen.webp" alt="Seaweed generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Seaweed — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="23" data-cd="0.025808" data-name="sink">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Sink</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0258</span>
+                  <span><b>CD raw</b> 0.0555</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 3,414 v / 5,588 f</span>
+                  <span><b>Time</b> 150.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a rectangular kitchen sink basin with a faucet, rendered from a slightly elevated three-quarter perspective. The sink features a deep box-shaped basin with rounded interior edges, a flat rim around the top, and a curved gooseneck faucet mounted on one side with a small handle at its base.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Sink_seed0_ref.webp" alt="Sink reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Sink — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Sink_seed0_gen.webp" alt="Sink generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Sink — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="24" data-cd="0.015001" data-name="spiderplant">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>SpiderPlant</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0150</span>
+                  <span><b>CD raw</b> 0.0150</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 5,258 v / 10,104 f</span>
+                  <span><b>Time</b> 115.5 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a spider plant rendered from an elevated perspective, featuring a dense spherical rosette of numerous long narrow blade-like leaves radiating outward and slightly downward from a central growth point, colored in yellow-green with lighter edges along each leaf.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/SpiderPlant_seed0_ref.webp" alt="SpiderPlant reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'SpiderPlant — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/SpiderPlant_seed0_gen.webp" alt="SpiderPlant generated mesh" loading="lazy" onclick="openLightbox(this.src, 'SpiderPlant — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="25" data-cd="0.026123" data-name="succulent">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Succulent</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0261</span>
+                  <span><b>CD raw</b> 0.0261</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 2,280 v / 4,360 f</span>
+                  <span><b>Time</b> 166.8 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a succulent plant rendered from an elevated three-quarter perspective, featuring a compact rosette of thick fleshy overlapping petals arranged in concentric layers, with small protruding filaments at the center, colored in soft pale pink with subtle surface detail.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Succulent_seed0_ref.webp" alt="Succulent reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Succulent — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Succulent_seed0_gen.webp" alt="Succulent generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Succulent — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="26" data-cd="0.028834" data-name="toilet">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Toilet</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0288</span>
+                  <span><b>CD raw</b> 0.0541</span>
+                  <span><b>Yaw</b> 270°</span>
+                  <span><b>Mesh</b> 1,342 v / 2,464 f</span>
+                  <span><b>Time</b> 68.9 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a standard floor-mounted toilet rendered from a three-quarter top angle. The toilet is all-white ceramic and consists of a round bowl with an open seat ring, an oval seat lid tilted upright, a rectangular water tank at the back with a flush handle on the side, and a round base connecting to the floor. The overall form is clean and modern with smooth porcelain-like shading.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Toilet_seed0_ref.webp" alt="Toilet reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Toilet — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Toilet_seed0_gen.webp" alt="Toilet generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Toilet — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="27" data-cd="0.015351" data-name="tubecoral">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>TubeCoral</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0154</span>
+                  <span><b>CD raw</b> 0.0157</span>
+                  <span><b>Yaw</b> 180°</span>
+                  <span><b>Mesh</b> 133,652 v / 260,040 f</span>
+                  <span><b>Time</b> 40.9 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A tube coral rendered as a textured 3D model. The coral features multiple thick, upright cylindrical finger-like tubes growing upward from a shared base, fanning outward in a hand-like arrangement. The entire surface of each tube is covered in dense granular polyp bumps giving a rough, coarse texture. The coloring is warm sandy beige with muted olive-green tones and subtle pink blush highlights. The finger-like tubes vary slightly in height and lean outward, creating a distinctive splayed silhouette on the white background.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/TubeCoral_seed0_ref.webp" alt="TubeCoral reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'TubeCoral — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/TubeCoral_seed0_gen.webp" alt="TubeCoral generated mesh" loading="lazy" onclick="openLightbox(this.src, 'TubeCoral — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="28" data-cd="0.024957" data-name="veratrumearmonocot">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>VeratrumEarMonocot</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0250</span>
+                  <span><b>CD raw</b> 0.0250</span>
+                  <span><b>Yaw</b> 90°</span>
+                  <span><b>Mesh</b> 228 v / 152 f</span>
+                  <span><b>Time</b> 108.7 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a veratrum ear (flower stalk) rendered from a slightly elevated perspective, featuring a tall, upright central stem densely covered with overlapping, pointed, leaf-like bracts arranged in a tight columnar formation, with green coloring that is darker at the base and lighter toward the tips.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/VeratrumEarMonocot_seed0_ref.webp" alt="VeratrumEarMonocot reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'VeratrumEarMonocot — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/VeratrumEarMonocot_seed0_gen.webp" alt="VeratrumEarMonocot generated mesh" loading="lazy" onclick="openLightbox(this.src, 'VeratrumEarMonocot — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+            <article class="card" data-valid="1" data-order="29" data-cd="0.009740" data-name="wineglass">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h2>Wineglass</h2>
+                  <span class="badge badge-ok">VALID GLB</span>
+                </div>
+                <div class="meta-strip">
+                  <span><b>CD yaw-min</b> 0.0097</span>
+                  <span><b>CD raw</b> 0.0097</span>
+                  <span><b>Yaw</b> 0°</span>
+                  <span><b>Mesh</b> 496 v / 916 f</span>
+                  <span><b>Time</b> 46.6 s</span>
+                </div>
+              </div>
+              <p class="prompt-text">A 3D model of a wine glass rendered from a slightly elevated front perspective. The glass features a wide rounded bowl tapering toward a thin vertical stem, a semi-transparent brownish-gray tinted bowl, a short thin stem connecting to a wide flat base disc, and a stacked disc base structure below the stem.</p>
+              <div class="visual-grid">
+                <div class="view-pane">
+                  <div class="pane-label">Reference Ground Truth (YipengGao/3DCode)</div>
+                  <img src="views/Wineglass_seed0_ref.webp" alt="Wineglass reference" loading="lazy"
+                       onclick="openLightbox(this.src, 'Wineglass — Reference Ground Truth')">
+                </div>
+                <div class="view-pane">
+                  <div class="pane-label">Generated Output (brush-agent · bonsai-2:27b)</div>
+                  <img src="views/Wineglass_seed0_gen.webp" alt="Wineglass generated mesh" loading="lazy" onclick="openLightbox(this.src, 'Wineglass — Generated (bonsai-2:27b)')">
+                </div>
+              </div>
+            </article>
+            
+    </main>
+  </div>
+
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lb-img" src="" alt="">
+    <div class="lightbox-cap" id="lb-cap"></div>
+  </div>
+
+  <script>
+    let currentFilter = 'all';
+    function setFilter(kind, btn) {
+      currentFilter = kind;
+      btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.card').forEach(card => {
+        const v = card.dataset.valid === '1';
+        const show = kind === 'all' || (kind === 'valid' && v) || (kind === 'fail' && !v);
+        card.style.display = show ? '' : 'none';
+      });
+    }
+    function sortCards(mode, btn) {
+      btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const wrap = document.getElementById('cards');
+      const cards = Array.from(wrap.querySelectorAll('.card'));
+      cards.sort((a, b) => {
+        if (mode === 'best') return parseFloat(a.dataset.cd) - parseFloat(b.dataset.cd);
+        if (mode === 'worst') return parseFloat(b.dataset.cd) - parseFloat(a.dataset.cd);
+        if (mode === 'alpha') return a.dataset.name.localeCompare(b.dataset.name);
+        return parseInt(a.dataset.order, 10) - parseInt(b.dataset.order, 10);
+      });
+      cards.forEach(c => wrap.appendChild(c));
+    }
+    function openLightbox(src, cap) {
+      document.getElementById('lb-img').src = src;
+      document.getElementById('lb-cap').textContent = cap;
+      document.getElementById('lightbox').classList.add('open');
+    }
+  </script>
+</body>
+</html>

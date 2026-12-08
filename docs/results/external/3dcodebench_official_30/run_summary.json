@@ -1,0 +1,258 @@
+{
+  "model": "brush-agent-bonsai2-27b",
+  "ollama_model": "bonsai-2:27b",
+  "reasoning_effort": "none",
+  "temperature": 0.0,
+  "enabled_tools": [
+    "mesh_builder",
+    "edit_ops",
+    "scene_inspect"
+  ],
+  "n_instances": 30,
+  "n_valid": 28,
+  "valid_rate": 0.9333,
+  "total_time_s": 3662.92,
+  "mean_time_s": 122.1,
+  "records": [
+    {
+      "instance": "AgaveMonocot_seed0",
+      "valid": true,
+      "elapsed_s": 129.77,
+      "vertices": 1034,
+      "faces": 1056,
+      "error": null
+    },
+    {
+      "instance": "BathroomSink_seed0",
+      "valid": true,
+      "elapsed_s": 94.59,
+      "vertices": 1892,
+      "faces": 3494,
+      "error": null
+    },
+    {
+      "instance": "Blanket_seed0",
+      "valid": true,
+      "elapsed_s": 239.84,
+      "vertices": 1667,
+      "faces": 6464,
+      "error": null
+    },
+    {
+      "instance": "Boulder_seed0",
+      "valid": false,
+      "elapsed_s": 105.78,
+      "vertices": 0,
+      "faces": 0,
+      "error": "Traceback (most recent call last):\n  File \"C:\\Users\\Nathan\\AppData\\Local\\Temp\\brush-native-wr0y5qco\\step_4.py\", line 83, in <module>\n    b.add_vertices(verts, colors)\n    ^^^^^^^^^^^^^^\nAttributeError: 'MeshBuilder' object has no attribute 'add_vertices'"
+    },
+    {
+      "instance": "CabinetDoorIkea_seed0",
+      "valid": true,
+      "elapsed_s": 14.31,
+      "vertices": 8,
+      "faces": 12,
+      "error": null
+    },
+    {
+      "instance": "CeilingClassicLamp_seed0",
+      "valid": true,
+      "elapsed_s": 157.23,
+      "vertices": 8472,
+      "faces": 14456,
+      "error": null
+    },
+    {
+      "instance": "CoffeeTable_seed0",
+      "valid": true,
+      "elapsed_s": 103.27,
+      "vertices": 1356,
+      "faces": 2272,
+      "error": null
+    },
+    {
+      "instance": "Cup_seed0",
+      "valid": true,
+      "elapsed_s": 24.35,
+      "vertices": 416,
+      "faces": 790,
+      "error": null
+    },
+    {
+      "instance": "Dragonfly_seed0",
+      "valid": true,
+      "elapsed_s": 267.03,
+      "vertices": 3934,
+      "faces": 7524,
+      "error": null
+    },
+    {
+      "instance": "FlowerPlant_seed0",
+      "valid": true,
+      "elapsed_s": 202.91,
+      "vertices": 1016,
+      "faces": 940,
+      "error": null
+    },
+    {
+      "instance": "FruitBlackberry_seed0",
+      "valid": true,
+      "elapsed_s": 211.78,
+      "vertices": 17318,
+      "faces": 33870,
+      "error": null
+    },
+    {
+      "instance": "GlobularBaseCactus_seed0",
+      "valid": false,
+      "elapsed_s": 112.72,
+      "vertices": 0,
+      "faces": 0,
+      "error": "Traceback (most recent call last):\n  File \"C:\\Users\\Nathan\\AppData\\Local\\Temp\\brush-native-bxru6snp\\step_4.py\", line 89, in <module>\n    b.add_build123d(mesh, color=ba.srgb(255, 255, 255))\n  File \"C:\\Users\\Nathan\\Desktop\\brush-workspace\\brush-agent\\brush_agent\\builder.py\", line 195, in add_build123d\n    raise TypeError(f\"Expected a build123d Shape/Part with .tessellate(), got {type(shape).__name__}\")\nTypeError: Expected a build123d Shape/Part with .tessellate(), got Trimesh"
+    },
+    {
+      "instance": "HollowTree_seed0",
+      "valid": true,
+      "elapsed_s": 259.71,
+      "vertices": 4916,
+      "faces": 9478,
+      "error": null
+    },
+    {
+      "instance": "KitchenIsland_seed0",
+      "valid": true,
+      "elapsed_s": 62.38,
+      "vertices": 88,
+      "faces": 132,
+      "error": null
+    },
+    {
+      "instance": "LeafBroadleaf_seed0",
+      "valid": true,
+      "elapsed_s": 71.53,
+      "vertices": 7250,
+      "faces": 3452,
+      "error": null
+    },
+    {
+      "instance": "Leaf_seed0",
+      "valid": true,
+      "elapsed_s": 99.3,
+      "vertices": 1716,
+      "faces": 858,
+      "error": null
+    },
+    {
+      "instance": "MaizeMonocot_seed0",
+      "valid": true,
+      "elapsed_s": 221.84,
+      "vertices": 1840,
+      "faces": 3564,
+      "error": null
+    },
+    {
+      "instance": "MushroomGrowth_seed0",
+      "valid": true,
+      "elapsed_s": 125.74,
+      "vertices": 4024,
+      "faces": 7850,
+      "error": null
+    },
+    {
+      "instance": "Oven_seed0",
+      "valid": true,
+      "elapsed_s": 250.61,
+      "vertices": 2174,
+      "faces": 3916,
+      "error": null
+    },
+    {
+      "instance": "PineNeedle_seed0",
+      "valid": true,
+      "elapsed_s": 26.6,
+      "vertices": 640,
+      "faces": 1280,
+      "error": null
+    },
+    {
+      "instance": "PlateRackBase_seed0",
+      "valid": true,
+      "elapsed_s": 21.09,
+      "vertices": 320,
+      "faces": 600,
+      "error": null
+    },
+    {
+      "instance": "RangeHood_seed0",
+      "valid": true,
+      "elapsed_s": 79.42,
+      "vertices": 48,
+      "faces": 48,
+      "error": null
+    },
+    {
+      "instance": "Seaweed_seed0",
+      "valid": true,
+      "elapsed_s": 82.96,
+      "vertices": 1258,
+      "faces": 2480,
+      "error": null
+    },
+    {
+      "instance": "Sink_seed0",
+      "valid": true,
+      "elapsed_s": 150.8,
+      "vertices": 3414,
+      "faces": 5588,
+      "error": null
+    },
+    {
+      "instance": "SpiderPlant_seed0",
+      "valid": true,
+      "elapsed_s": 115.48,
+      "vertices": 5258,
+      "faces": 10104,
+      "error": null
+    },
+    {
+      "instance": "Succulent_seed0",
+      "valid": true,
+      "elapsed_s": 166.81,
+      "vertices": 2280,
+      "faces": 4360,
+      "error": null
+    },
+    {
+      "instance": "Toilet_seed0",
+      "valid": true,
+      "elapsed_s": 68.9,
+      "vertices": 1342,
+      "faces": 2464,
+      "error": null
+    },
+    {
+      "instance": "TubeCoral_seed0",
+      "valid": true,
+      "elapsed_s": 40.87,
+      "vertices": 133652,
+      "faces": 260040,
+      "error": null
+    },
+    {
+      "instance": "VeratrumEarMonocot_seed0",
+      "valid": true,
+      "elapsed_s": 108.69,
+      "vertices": 228,
+      "faces": 152,
+      "error": null
+    },
+    {
+      "instance": "Wineglass_seed0",
+      "valid": true,
+      "elapsed_s": 46.61,
+      "vertices": 496,
+      "faces": 916,
+      "error": null
+    }
+  ]
+}

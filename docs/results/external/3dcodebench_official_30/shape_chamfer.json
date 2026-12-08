@@ -1,0 +1,526 @@
+{
+  "model": "brush-agent-bonsai2-27b",
+  "results_root": "C:\\Users\\Nathan\\Desktop\\brush-workspace\\brush-agent\\.brush-bench-cache\\public_evals\\3dcb_eval\\results\\text_to_3D",
+  "n_instances": 30,
+  "n_ok": 28,
+  "n_points": 8192,
+  "normalization": "unit_sphere",
+  "yaw_alignment": [
+    0,
+    90,
+    180,
+    270
+  ],
+  "penalty_cd": 0.2647925829119917,
+  "penalty_cd_yawmin": 0.2122947333097039,
+  "cd": {
+    "conditional_mean": 0.043771591126958144,
+    "penalized_mean": 0.05850632391262703
+  },
+  "cd_yawmin": {
+    "conditional_mean": 0.03525296634522998,
+    "penalized_mean": 0.04705575080952825
+  },
+  "per_instance": [
+    {
+      "instance": "AgaveMonocot_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.055985335231425334,
+      "cd_yawmin": 0.055985335231425334,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.055985335231425334,
+        0.056209944927138496,
+        0.05656669855349089,
+        0.05645937091803406
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "BathroomSink_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.01867696335962396,
+      "cd_yawmin": 0.01867696335962396,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.01867696335962396,
+        0.02369624026556435,
+        0.02389785822694666,
+        0.022981701697283537
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Blanket_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.14152982220646926,
+      "cd_yawmin": 0.14152982220646926,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.14152982220646926,
+        0.2912751441894878,
+        0.1418197240938254,
+        0.29126926098326505
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Boulder_seed0",
+      "ref_exists": true,
+      "gen_exists": false,
+      "cd": null,
+      "cd_yawmin": null,
+      "yaw_argmin": null,
+      "cd_per_yaw": null,
+      "n_ref_pts": null,
+      "n_gen_pts": null,
+      "status": "NO_GEN_GLB"
+    },
+    {
+      "instance": "CabinetDoorIkea_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.025452926042692114,
+      "cd_yawmin": 0.000732346329108127,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.025452926042692114,
+        0.0007346196413416312,
+        0.0254466351429377,
+        0.000732346329108127
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "CeilingClassicLamp_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.036601109595222364,
+      "cd_yawmin": 0.0365812166681484,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.036601109595222364,
+        0.036589505298422094,
+        0.03659583240221776,
+        0.0365812166681484
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "CoffeeTable_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.08171360051622578,
+      "cd_yawmin": 0.0816676648822382,
+      "yaw_argmin": 180,
+      "cd_per_yaw": [
+        0.08171360051622578,
+        0.16079713355159944,
+        0.0816676648822382,
+        0.16069895388559913
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Cup_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.01722004494419925,
+      "cd_yawmin": 0.01719643318001604,
+      "yaw_argmin": 90,
+      "cd_per_yaw": [
+        0.01722004494419925,
+        0.01719643318001604,
+        0.017210766500203242,
+        0.017219681256560558
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Dragonfly_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.06316680731881287,
+      "cd_yawmin": 0.06316680731881287,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.06316680731881287,
+        0.09203385330890552,
+        0.0635133597076045,
+        0.0879026289020813
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "FlowerPlant_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.03995282287910812,
+      "cd_yawmin": 0.03305834280784636,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.03995282287910812,
+        0.05173419899159008,
+        0.03955874891673869,
+        0.03305834280784636
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "FruitBlackberry_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.06978032562679201,
+      "cd_yawmin": 0.0631003023525683,
+      "yaw_argmin": 180,
+      "cd_per_yaw": [
+        0.06978032562679201,
+        0.06564439395844736,
+        0.0631003023525683,
+        0.0663996452008496
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "GlobularBaseCactus_seed0",
+      "ref_exists": true,
+      "gen_exists": false,
+      "cd": null,
+      "cd_yawmin": null,
+      "yaw_argmin": null,
+      "cd_per_yaw": null,
+      "n_ref_pts": null,
+      "n_gen_pts": null,
+      "status": "NO_GEN_GLB"
+    },
+    {
+      "instance": "HollowTree_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.05600251488531089,
+      "cd_yawmin": 0.05397780190438525,
+      "yaw_argmin": 90,
+      "cd_per_yaw": [
+        0.05600251488531089,
+        0.05397780190438525,
+        0.05582567850800578,
+        0.05501747357625768
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "KitchenIsland_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.17652838860799447,
+      "cd_yawmin": 0.04452031193351631,
+      "yaw_argmin": 90,
+      "cd_per_yaw": [
+        0.17652838860799447,
+        0.04452031193351631,
+        0.17734881731875363,
+        0.04452970859971336
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Leaf_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.012962347616504163,
+      "cd_yawmin": 0.012962347616504163,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.012962347616504163,
+        0.21482348695702796,
+        0.015477221473223956,
+        0.2148326777230745
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "LeafBroadleaf_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.019956537563757946,
+      "cd_yawmin": 0.019956537563757946,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.019956537563757946,
+        0.056953770115575245,
+        0.020012556481237558,
+        0.05682030630732308
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "MaizeMonocot_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.04765998684276757,
+      "cd_yawmin": 0.04636054730435067,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.04765998684276757,
+        0.04940010666038879,
+        0.04867877904927377,
+        0.04636054730435067
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "MushroomGrowth_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.02976847590334133,
+      "cd_yawmin": 0.027501092103366456,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.02976847590334133,
+        0.027661975496735557,
+        0.03042316275085915,
+        0.027501092103366456
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Oven_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.02557746117438382,
+      "cd_yawmin": 0.024699386428130563,
+      "yaw_argmin": 180,
+      "cd_per_yaw": [
+        0.02557746117438382,
+        0.03333098218307511,
+        0.024699386428130563,
+        0.035194726521132744
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "PineNeedle_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.021152082414288474,
+      "cd_yawmin": 0.021152082414288474,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.021152082414288474,
+        0.6207204147396927,
+        0.02119067576777954,
+        0.6206685079411419
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "PlateRackBase_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.05989700657729258,
+      "cd_yawmin": 0.05559111202616138,
+      "yaw_argmin": 90,
+      "cd_per_yaw": [
+        0.05989700657729258,
+        0.05559111202616138,
+        0.059746249617526455,
+        0.05561736706802457
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "RangeHood_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.010943790661634045,
+      "cd_yawmin": 0.010751942790290306,
+      "yaw_argmin": 180,
+      "cd_per_yaw": [
+        0.010943790661634045,
+        0.012613489417886925,
+        0.010751942790290306,
+        0.012556897602523518
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Seaweed_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.013965983549278672,
+      "cd_yawmin": 0.012101606051974544,
+      "yaw_argmin": 90,
+      "cd_per_yaw": [
+        0.013965983549278672,
+        0.012101606051974544,
+        0.014296234124707157,
+        0.014575497699029423
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Sink_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.055451441005284034,
+      "cd_yawmin": 0.025808104292526356,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.055451441005284034,
+        0.031046994352287402,
+        0.05484062294569101,
+        0.025808104292526356
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "SpiderPlant_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.015000697008874844,
+      "cd_yawmin": 0.015000697008874844,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.015000697008874844,
+        0.015619126001190604,
+        0.015455736940286652,
+        0.015394190144862182
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Succulent_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.026122920997587486,
+      "cd_yawmin": 0.026122920997587486,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.026122920997587486,
+        0.026923709691292617,
+        0.028626955964202127,
+        0.029033263103416446
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Toilet_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.05409606150284001,
+      "cd_yawmin": 0.028833906239999107,
+      "yaw_argmin": 270,
+      "cd_per_yaw": [
+        0.05409606150284001,
+        0.059992106340697016,
+        0.05275056829404598,
+        0.028833906239999107
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "TubeCoral_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.015692825746885557,
+      "cd_yawmin": 0.015350583681588497,
+      "yaw_argmin": 180,
+      "cd_per_yaw": [
+        0.015692825746885557,
+        0.016597721948589127,
+        0.015350583681588497,
+        0.016300943485690375
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "VeratrumEarMonocot_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.025006600379894064,
+      "cd_yawmin": 0.02495717157654369,
+      "yaw_argmin": 90,
+      "cd_per_yaw": [
+        0.025006600379894064,
+        0.02495717157654369,
+        0.025509337753256683,
+        0.025177757290358517
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    },
+    {
+      "instance": "Wineglass_seed0",
+      "ref_exists": true,
+      "gen_exists": true,
+      "cd": 0.009739671396336622,
+      "cd_yawmin": 0.009739671396336622,
+      "yaw_argmin": 0,
+      "cd_per_yaw": [
+        0.009739671396336622,
+        0.009742399076061187,
+        0.009742594039416335,
+        0.009739979956414912
+      ],
+      "n_ref_pts": 8192,
+      "n_gen_pts": 8192,
+      "status": "OK"
+    }
+  ]
+}

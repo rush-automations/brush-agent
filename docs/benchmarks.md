@@ -82,6 +82,33 @@ Evaluated 5 local Ollama models on an **NVIDIA GeForce RTX 4070 SUPER (12 GB VRA
 | Full + Modifiers (`+modifiers`, `+fastpass`) | 84.8 / 100 (3/3 valid, **137 s**) | 47.8 / 100 (3/3 valid, 231 s) |
 | Lean + Vision (256×256 PNG loop) | **85.3 / 100** (3/3 valid, 574 s) | 36.8 / 100 (3/3 valid, 270 s) |
 
+### Official 3DCodeBench `text_to_3D` (30-Category Stratified Slice, Unmodified `shape_chamfer.py`)
+
+Evaluated `brush-agent`'s default **Lean Native** preset (`bonsai-2:27b`, `enabled_tools=["mesh_builder", "edit_ops", "scene_inspect"]`, `reasoning_effort=none`, `temperature=0.0`, `vision=False`) across **30 evenly stratified categories** out of all 212 in [`YipengGao/3DCode`](https://huggingface.co/datasets/YipengGao/3DCode) (`prompt_description.txt` → GLB), and scored directly with unmodified [`gaoypeng/3dcodebench/metrics/shape_chamfer.py`](https://github.com/gaoypeng/3dcodebench/blob/main/metrics/shape_chamfer.py) (8,192 unit-sphere-normalized surface points and 4-yaw alignment; lower L2 Chamfer is better):
+
+| Metric (`brush-agent-bonsai2-27b`, 30 categories) | Value |
+| :--- | :---: |
+| **Valid GLBs** | **28 / 30 (93.3%)** (`Boulder` & `GlobularBaseCactus` failed) |
+| **`CD yaw-min` (conditional mean / penalized mean)** | **0.0353** / **0.0471** |
+| **`CD yaw-min` (median / min / max)** | **0.0260** / `0.0007` / `0.1415` |
+| **Raw unaligned `CD` (conditional / penalized)** | `0.0438` / `0.0585` |
+| **Mean wall-clock time / category (RTX 4070 SUPER)** | `122.1 s` (`3,662.9 s` total) |
+
+- **Best 5 (`cd_yawmin`):** `CabinetDoorIkea` (`0.0007`), `Wineglass` (`0.0097`), `RangeHood` (`0.0108`), `Seaweed` (`0.0121`), `Leaf` (`0.0130`).
+- **Worst 5 valid (`cd_yawmin`):** `AgaveMonocot` (`0.0560`), `FruitBlackberry` (`0.0631`), `Dragonfly` (`0.0632`), `CoffeeTable` (`0.0817`), `Blanket` (`0.1415`).
+- **Artifacts & interactive visual comparison:** [Visual HTML report (`index.html`)](results/external/3dcodebench_official_30/index.html) · [Raw `shape_chamfer.json`](results/external/3dcodebench_official_30/shape_chamfer.json) · [Category slice (`slice_30.json`)](results/external/3dcodebench_official_30/slice_30.json)
+
+```bash
+# Reproduce the official 30-category 3DCodeBench Chamfer evaluation & visual report
+uv run python scripts/run_3dcb_official.py --prepare-only
+uv run python scripts/run_3dcb_official.py --run-only --resume
+uv run python .brush-bench-cache/public_evals/3dcodebench/metrics/shape_chamfer.py \
+  --results-root .brush-bench-cache/public_evals/3dcb_eval/results/text_to_3D \
+  --data-root .brush-bench-cache/public_evals/3dcb_eval/data \
+  --model brush-agent-bonsai2-27b
+uv run python scripts/build_3dcb_preview.py --out-dir docs/results/external/3dcodebench_official_30 --img-subdir views --img-format webp --skip-chamfer
+```
+
 ### Full Replication on Your Own GPU
 
 Raw measurement JSON files for all 46 runs are checked into `docs/results/`.
